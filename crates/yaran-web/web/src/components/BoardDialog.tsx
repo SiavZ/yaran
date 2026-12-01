@@ -1,16 +1,8 @@
-import {
-  ArrowLeft,
-  Check,
-  ChevronDown,
-  Flag,
-  RotateCcw,
-  Send,
-  TriangleAlert,
-  UserRound,
-} from "lucide-react"
+import { ArrowLeft, Check, Layers, RotateCcw, Send, TriangleAlert } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { Textarea } from "@/components/ui/textarea"
+import { BoardCardControls, CategoryFilter } from "./BoardCardControls"
 import { BoardCardSummary } from "./BoardCardSummary"
 import { Button } from "@yaran/ui-kit/button"
 import {
@@ -21,29 +13,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@yaran/ui-kit/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@yaran/ui-kit/dropdown-menu"
 import { InlineCode } from "@yaran/ui-kit/inline-code"
 import { cn } from "@yaran/ui-kit/cn"
 import {
-  PRIORITIES,
-  assignable,
+  UNASSIGNED,
   boardSections,
   defaultQueue,
   isOpen,
   priorityMarker,
+  queueLabel,
   waitingCount,
+  type Grouping,
+  type Queue,
 } from "@/lib/board"
-import {
-  boardApi,
-  type BoardCard,
-  type BoardView,
-  type CardPriority,
-} from "@/lib/boardApi"
+import { boardApi, type BoardCard, type BoardView } from "@/lib/boardApi"
 import { notifyError, notifySuccess, type Notice } from "@/lib/notify"
 import { chip, prose } from "@/lib/prose"
 import { relativeTime } from "@/lib/relativeTime"
@@ -57,6 +40,25 @@ import { closeBoard, useYaran } from "@/lib/store"
 // the page visible, because nothing on the events socket says the board file
 // changed; push a board-changed event if the poll ever costs too much.
 const BOARD_POLL_MS = 3000
+
+// The list's grouping is a view choice remembered per device, unlike the queue
+// and the filter, which start over each time. Storage that is missing or throws
+// (private mode) reads as by kind, and a write that fails switches this visit only.
+const GROUPING_KEY = "yaran:board-grouping"
+function readGrouping(): Grouping {
+  try {
+    return localStorage.getItem(GROUPING_KEY) === "category" ? "category" : "kind"
+  } catch {
+    return "kind"
+  }
+}
+function writeGrouping(grouping: Grouping): void {
+  try {
+    localStorage.setItem(GROUPING_KEY, grouping)
+  } catch {
+    // Best-effort, as above.
+  }
+}
 
 export function BoardDialog() {
   const { boardOpen } = useYaran()
@@ -78,7 +80,10 @@ function BoardBody() {
   const [view, setView] = useState<BoardView | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   // `undefined` until the first read picks the default queue; `null` is every card.
-  const [queue, setQueue] = useState<string | null | undefined>(undefined)
+  const [queue, setQueue] = useState<Queue | undefined>(undefined)
+  // The category the list shows alone; `null` is every category.
+  const [category, setCategory] = useState<string | null>(null)
+  const [grouping, setGrouping] = useState<Grouping>(readGrouping)
   const [openId, setOpenId] = useState<BoardCard["id"] | null>(null)
 
   const load = useCallback(async () => {
@@ -120,6 +125,7 @@ function BoardBody() {
         key={String(card.id)}
         card={card}
         people={view?.people ?? []}
+        categories={view?.categories ?? []}
         onBack={() => setOpenId(null)}
         onChanged={load}
       />
@@ -131,6 +137,13 @@ function BoardBody() {
       failure={failure}
       queue={queue ?? null}
       onQueue={setQueue}
+      category={category}
+      onCategory={setCategory}
+      grouping={grouping}
+      onGrouping={(next) => {
+        setGrouping(next)
+        writeGrouping(next)
+      }}
       onOpen={setOpenId}
     />
   )
@@ -141,17 +154,34 @@ function BoardList({
   failure,
   queue,
   onQueue,
+  category,
+  onCategory,
+  grouping,
+  onGrouping,
   onOpen,
 }: {
   view: BoardView | null
   failure: string | null
-  queue: string | null
-  onQueue: (queue: string | null) => void
+  queue: Queue
+  onQueue: (queue: Queue) => void
+  category: string | null
+  onCategory: (category: string | null) => void
+  grouping: Grouping
+  onGrouping: (grouping: Grouping) => void
   onOpen: (id: BoardCard["id"]) => void
 }) {
   const cards = useMemo(() => view?.cards ?? [], [view])
-  const sections = useMemo(() => boardSections(cards, queue), [cards, queue])
-  const queues: (string | null)[] = view && view.people.length > 0 ? [...view.people, null] : []
+  const categories = useMemo(() => view?.categories ?? [], [view])
+  // A board with no configured categories still groups whatever its cards carry.
+  const groupable = categories.length > 0 || cards.some((c) => c.category)
+  // A remembered choice with nothing to group by falls back to kinds, since the switch is not offered then.
+  const byCategory = groupable && grouping === "category"
+  const sections = useMemo(
+    () => boardSections(cards, queue, category, byCategory ? "category" : "kind", categories),
+    [cards, queue, category, byCategory, categories],
+  )
+  const queues: Queue[] =
+    view && view.people.length > 0 ? [...view.people, UNASSIGNED, null] : []
   return (
     <>
       <DialogHeader>
@@ -169,41 +199,73 @@ function BoardList({
         </p>
       ) : null}
 
+      <div className="flex flex-wrap items-center gap-2">
       {queues.length > 0 ? (
-        // One button per person's queue, then every card. A plain button row
-        // rather than tabs: the list below is the same list, narrowed.
+        // One button per person's queue, the cards nobody has taken, then every
+        // card. A plain button row rather than tabs: the list below is the same
+        // list, narrowed. The counts are whole queues, whatever the category
+        // filter shows, so a forgotten filter never hides a card waiting on you.
         <div role="group" aria-label="Queue" className="flex flex-wrap gap-2">
           {queues.map((q) => (
             <Button
-              key={q ?? "*all"}
+              key={q === UNASSIGNED ? "*unassigned" : (q ?? "*all")}
               size="sm"
               variant={q === queue ? "default" : "outline"}
               aria-pressed={q === queue}
               className="pointer-coarse:h-10"
               onClick={() => onQueue(q)}
             >
-              {q ?? "All"}
+              {queueLabel(q)}
               <span className="tabular-nums opacity-70">{waitingCount(cards, q)}</span>
             </Button>
           ))}
         </div>
       ) : null}
+      {categories.length > 0 ? (
+        <CategoryFilter categories={categories} category={category} onCategory={onCategory} />
+      ) : null}
+      {groupable ? (
+        // A switch like the queue buttons: pressed groups the list under a
+        // heading per category, and each row then names its kind instead.
+        <Button
+          size="sm"
+          variant={byCategory ? "default" : "outline"}
+          aria-pressed={byCategory}
+          className="pointer-coarse:h-10"
+          onClick={() => onGrouping(byCategory ? "kind" : "category")}
+        >
+          <Layers />
+          By category
+        </Button>
+      ) : null}
+      </div>
 
       <div className="max-h-[60vh] overflow-y-auto pr-2 [scrollbar-gutter:stable]">
         {view !== null && sections.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
-            Nothing waits on you. Cards agents post show up here.
+            {category !== null ? (
+              <>
+                Nothing here is filed under <InlineCode>{category}</InlineCode>.
+              </>
+            ) : queue === UNASSIGNED
+              ? "Every card has someone on it."
+              : "Nothing waits on you. Cards agents post show up here."}
           </p>
         ) : null}
         {sections.map((section) => (
-          <section key={section.heading} className="mb-3">
+          <section key={section.key} className="mb-3">
             <h3 className="px-2 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
               {section.heading} ({section.cards.length})
             </h3>
             <ul className="flex flex-col gap-1">
               {section.cards.map((c) => (
                 <li key={String(c.id)}>
-                  <CardRow card={c} showAssignee={queue === null && queues.length > 0} onOpen={onOpen} />
+                  <CardRow
+                    card={c}
+                    showAssignee={queue === null && queues.length > 0}
+                    tag={byCategory ? c.kind : c.category}
+                    onOpen={onOpen}
+                  />
                 </li>
               ))}
             </ul>
@@ -223,10 +285,13 @@ function BoardList({
 function CardRow({
   card,
   showAssignee,
+  tag,
   onOpen,
 }: {
   card: BoardCard
   showAssignee: boolean
+  /** The card's category, or under the category view its kind. */
+  tag: string | undefined
   onOpen: (id: BoardCard["id"]) => void
 }) {
   const marker = priorityMarker(card)
@@ -250,6 +315,7 @@ function CardRow({
           blocking
         </span>
       ) : null}
+      {tag ? <span className="max-w-28 shrink-0 truncate text-xs text-muted-foreground">{tag}</span> : null}
       {showAssignee && card.assignee ? (
         <span className="shrink-0 text-xs text-muted-foreground">{card.assignee}</span>
       ) : null}
@@ -263,11 +329,13 @@ function CardRow({
 function CardView({
   card,
   people,
+  categories,
   onBack,
   onChanged,
 }: {
   card: BoardCard
   people: string[]
+  categories: string[]
   onBack: () => void
   onChanged: () => Promise<void>
 }) {
@@ -309,23 +377,6 @@ function CardView({
       return prose`Card ${chip(card.label)} is open again.`
     })
 
-  const setPriority = (priority: CardPriority) =>
-    act(async () => {
-      const { changed } = await boardApi.priority(card.id, priority)
-      return changed
-        ? prose`Card ${chip(card.label)} is now ${priority} priority.`
-        : prose`Card ${chip(card.label)} already was ${priority} priority.`
-    })
-
-  const assign = (person: string | null) =>
-    act(async () => {
-      const { changed } = await boardApi.assign(card.id, person)
-      const queue = person === null ? prose`everybody's queue` : prose`the queue of ${chip(person)}`
-      return changed
-        ? prose`Card ${chip(card.label)} is now in ${queue}.`
-        : prose`Card ${chip(card.label)} already was in ${queue}.`
-    })
-
   return (
     <>
       <DialogHeader>
@@ -354,67 +405,24 @@ function CardView({
               {" "}· for <InlineCode>{card.assignee}</InlineCode>
             </>
           ) : null}
+          {card.category ? (
+            <>
+              {" "}· under <InlineCode>{card.category}</InlineCode>
+            </>
+          ) : null}
           {" "}· {relativeTime(card.created_at)}
           {card.waiting ? " · the agent is waiting on an answer" : ""}
         </DialogDescription>
       </DialogHeader>
 
       {open ? (
-        <div className="flex flex-wrap gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  className="pointer-coarse:h-10"
-                />
-              }
-            >
-              <Flag />
-              Priority: {card.priority ?? "normal"}
-              <ChevronDown className="opacity-60" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              {PRIORITIES.map((p) => (
-                <DropdownMenuItem key={p} onClick={() => void setPriority(p)}>
-                  {(card.priority ?? "normal") === p ? <Check /> : <span className="size-4" />}
-                  {p}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {assignable(card, people) ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    className="pointer-coarse:h-10"
-                  />
-                }
-              >
-                <UserRound />
-                Assign
-                <ChevronDown className="opacity-60" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                {[...people, null].map((person) => (
-                  <DropdownMenuItem
-                    key={person ?? "*anyone"}
-                    onClick={() => void assign(person)}
-                  >
-                    {(card.assignee ?? null) === person ? <Check /> : <span className="size-4" />}
-                    {person ?? "Anyone"}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-        </div>
+        <BoardCardControls
+          card={card}
+          people={people}
+          categories={categories}
+          busy={busy}
+          act={act}
+        />
       ) : null}
 
       <div className="max-h-[50vh] overflow-y-auto pr-2 text-sm [scrollbar-gutter:stable]">

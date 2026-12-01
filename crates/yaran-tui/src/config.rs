@@ -2288,8 +2288,9 @@ fn config_schema() -> Vec<ConfigEntry> {
                 "# The people the board has a queue for, e.g. [\"Sam\", \"Alex\"]. Each gets\n\
                  # a tab in the right column, beside an All tab and the Changes tab, and\n\
                  # agents put a card in someone's queue with `yaran board post --for Sam`.\n\
-                 # A card for nobody in particular is in every queue. Empty (the default):\n\
-                 # one queue for whoever runs yaran.",
+                 # A card for nobody in particular (`--for anyone`) waits under the\n\
+                 # Unassigned tab until someone takes it. Empty (the default): one queue\n\
+                 # for whoever runs yaran.",
             )),
             value_fn: |c| FieldValue::StrList(c.board.people.clone()),
         },
@@ -2375,6 +2376,19 @@ fn config_schema() -> Vec<ConfigEntry> {
                  # Default 4. 0 keeps news open until somebody marks it done.",
             )),
             value_fn: |c| FieldValue::U32(c.board.news_close_hours),
+        },
+        ConfigEntry::Field {
+            key: "categories",
+            comment: Some(CommentSource::Static(
+                "# What a card can be about. Agents file a card under one with\n\
+                 # `yaran board post --category Finance`, anyone can change it later\n\
+                 # (`yaran board category 12 Security`, or the card's Category menu in the\n\
+                 # browser), and the board shows it on the card. A name not in this list is\n\
+                 # refused with the list, so a typo never files a card where no filter finds\n\
+                 # it. Matching ignores case, and `-` or `_` count as a space. A card needs no\n\
+                 # category. Empty: any category is accepted.",
+            )),
+            value_fn: |c| FieldValue::StrList(c.board.categories.clone()),
         },
     ];
     schema.extend(config_schema_cloud::entries());

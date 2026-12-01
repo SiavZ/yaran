@@ -75,6 +75,54 @@ announcement of a new urgent card says so. Agents set it when posting
 yaran board priority 21 critical
 ```
 
+## Categories
+
+A card can be filed under a category that says what it is about, so a long board reads at a
+glance. The category shows on the card's row (when the row has room) and in its view. The
+defaults are Technical, Security, Business logic, Finance, Legal and Operations; set your own
+in `config.toml`:
+
+```toml
+[board]
+categories = ["Technical", "Business logic", "Finance"]
+```
+
+Agents file a card when posting it, and anyone can change its category afterwards: in the
+terminal UI, select the card on the board and run `board-card-category` from the palette; in
+the browser, use the card's **Category** menu; or from the command line:
+
+```bash
+yaran board post --kind task --category finance "Approve the payout terms"
+yaran board category 21 Business logic
+yaran board category 21 none
+yaran board list --category finance
+```
+
+- A name is matched whatever its case, and spaces, dashes and underscores count the same, so
+  `business-logic` files the card under Business logic.
+- A name that is not in `categories` is refused with the list. An empty list accepts any
+  category.
+- A card has no category until someone gives it one; `none` takes it away again.
+
+To see one category alone, run `filter-board-by-category` from the palette in the terminal
+UI, or pick it from the **Showing** menu above the list in the browser. The list and the
+board's title then count only the cards filed under it; pick **Every category** to see them
+all again.
+
+> [!NOTE]
+> The tab counts (and the browser's queue buttons) keep counting every card in each queue
+> while a category is shown, so a forgotten filter never hides a card that is waiting on
+> you.
+
+To read the whole board by subject, switch to the category view: run
+`toggle-board-category-view` from the palette in the terminal UI, or press **By category**
+above the list in the browser. The open cards then sit under a heading per category, in the
+order `categories` lists them, then any other category a card carries, then **No category**;
+each card names its kind where it named its category, and done cards stay under **Done**.
+Run or press it again to group by kind. The terminal UI keeps the choice until you hide the
+board or quit; the browser remembers it on that device, and groups by kind while nothing on the
+board has a category. The view works together with the filter.
+
 ## Replying from a card
 
 An open card's view has a reply box. It grows downward as your reply wraps, up to five rows,
@@ -125,13 +173,13 @@ handed over; news, validations and confirmations stay with whoever they were pos
 
 The web UI shows the same board under **Tasks for Human…** in the app menu (the cog on a
 computer, the menu on the phone's agent list), whether or not `[ui] human_board` is on.
-The board opens on your own queue, with a button per person and **All** when the board has
-people, and the cards grouped as above. It reads the board again every few seconds while
+The board opens on your own queue, with a button per person, **Unassigned** and **All** when
+the board has people, and the cards grouped as above. It reads the board again every few seconds while
 it is open.
 
 On a phone, the agent list's header also carries a **Tasks for Human** button showing how
-many cards wait on you. The count is read again every 15 seconds while the list is on
-screen.
+many cards wait on you, counting the unassigned ones that nobody has taken yet. The count is
+read again every 15 seconds while the list is on screen.
 
 Open a card to read it and its conversation, then:
 
@@ -140,9 +188,10 @@ Open a card to read it and its conversation, then:
   the card;
 - **Reopen** puts a done card back;
 - **Priority** changes how urgent an open card is;
-- **Assign**, on an open task of a board with people, hands it to someone's queue (or to
-  **Anyone**). As in the terminal UI, news, validations and confirmations stay where they
-  were posted.
+- **Category** files an open card under one of `[board] categories`, or under **None**;
+- **Assign**, on an open task of a board with people, hands it to someone's queue (or back
+  to **Unassigned**). As in the terminal UI, news, validations and confirmations stay where
+  they were posted.
 
 Each card opens with a **TL;DR** of the whole discussion, including the current
 decision, blockers and next action. The card asks its running agent to update it
@@ -213,21 +262,26 @@ people = ["Sam", "Alex"]
 me = "Sam"
 ```
 
-The tabs become **Sam**, **Alex**, **All** and **Changes**, and the column opens on the
-queue of `me`, the person running this yaran. Agents put a card in someone's queue with
-`--for`:
+The tabs become **Sam**, **Alex**, **Unassigned**, **All** and **Changes**, and the column
+opens on the queue of `me`, the person running this yaran. Agents put a card in someone's
+queue with `--for`:
 
 ```bash
 yaran board post --kind task --for Alex "Approve the payout terms"
+yaran board post --kind task --for anyone "Renew the domain"
 yaran board assign 14 Sam
 yaran board list --for Alex
+yaran board list --unassigned
 ```
 
-- A card posted without `--for` goes to `me`. `--for anyone` puts it in every queue.
+- A card posted without `--for` goes to `me`.
+- `--for anyone` puts a card in the **Unassigned** queue, where it waits until somebody
+  takes it: assigning it moves it to that person's queue, and `yaran board assign 14 anyone`
+  sends a card back. A person's queue holds only the cards assigned to them.
 - A name that is not in `people` is refused with the list, so a typo never parks a card
   in a queue nobody reads.
-- **All** shows every card with whose queue it is in. Only new cards in your own queue are
-  announced on the status line.
+- **All** shows every card with whose queue it is in. Only new cards in your own queue and
+  the Unassigned one are announced on the status line.
 
 ## Sharing the board
 
@@ -237,7 +291,7 @@ Markdown note there (`S-12.md`), with the card's fields as note properties and i
 as the body, followed by its conversation under a `## Conversation` heading, one callout per
 message. A reply written there by hand (a `> [!reply] Name` callout) is read like any other. Notes apps such as Obsidian show and edit them like any other note, and a
 person can change a card's `status` to `done` (or its `priority`, or its `assignee`) right
-there.
+there. Its `category` is a property too.
 
 ```toml
 [board]
@@ -340,6 +394,3 @@ agents posting at once never lose a card. Resolved cards are kept as history (th
 and yaran leaves the file alone rather than overwriting cards nobody has read. In a shared
 folder a note yaran cannot read is left exactly as it is, the rest of the board still loads,
 and the board's bottom edge counts the unreadable notes (`yaran board list` names them).
-
-> [!NOTE]
-> The board is shown in the terminal UI only. The web UI does not show it yet.

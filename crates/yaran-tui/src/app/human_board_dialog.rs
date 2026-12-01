@@ -1,5 +1,5 @@
-//! The human board's card dialog and its Assign picker: how they are laid out
-//! and drawn, and the text selection the dialog's body supports.
+//! The human board's card dialog: how it is laid out and drawn, and the text
+//! selection the dialog's body supports.
 //!
 //! Layout rules, all of them about not moving things under the reader:
 //!
@@ -18,7 +18,6 @@
 //! clipboard when the button is released, as the startup-log viewer does.
 
 use super::components::ButtonState;
-use super::components::PickerList;
 use super::components::wrap_lines::display_width;
 use super::components::{
     Button, ButtonKind, ButtonPressedTarget, Hint, button_state_for, modal_hint_line,
@@ -34,14 +33,14 @@ use super::{
 use crate::theme::FocusState;
 use ratatui::prelude::*;
 use ratatui::symbols::border;
-use ratatui::widgets::{Block, Borders, ListItem, Paragraph};
+use ratatui::widgets::{Block, Borders, Paragraph};
 
 /// The most rows the reply field grows to before it scrolls.
 pub(crate) const REPLY_MAX_ROWS: u16 = 5;
 /// The dialog's width when the terminal is wide enough.
 const DIALOG_WIDTH: u16 = 92;
 /// Blank columns between the dialog's border and its content, each side.
-const PAD: u16 = 2;
+pub(super) const PAD: u16 = 2;
 /// Columns plain text sits inside the content edge, each side. A box's border
 /// is drawn down the middle of its cell, so text one column in starts right
 /// where the boxes' lines begin.
@@ -211,6 +210,9 @@ impl App {
         }
         if let Some(assignee) = &card.assignee {
             lines.push(chip_field("For:", assignee));
+        }
+        if let Some(category) = &card.category {
+            lines.push(chip_field("Category:", category));
         }
         if let Some(from) = &card.from {
             lines.push(chip_field("From:", from));
@@ -637,100 +639,6 @@ impl App {
             assign_button: assign_area,
             recipient_chip,
             reply_field,
-        };
-    }
-
-    /// The Assign picker: one row per person, the card's current one marked.
-    pub(super) fn render_assign_board_card_prompt(&mut self, frame: &mut Frame<'_>) {
-        let PromptState::AssignBoardCard(picker) = &self.prompt else {
-            return;
-        };
-        let people = picker.people.clone();
-        let selected = picker.selected;
-        let current = picker.card.assignee.clone();
-        let label = picker.card.label();
-        let me = self
-            .human_board
-            .settings
-            .as_ref()
-            .and_then(|settings| settings.me.clone());
-        self.render_dim_overlay(frame);
-        let width = 64.min(frame.area().width.max(1));
-        let height = u16::try_from(people.len().max(1) + 5)
-            .unwrap_or(u16::MAX)
-            .min(frame.area().height.max(1));
-        let area = centered_rect_exact(width, height, frame.area());
-        self.clear_overlay_area(frame, area);
-        let title = format!("Assign card {label}");
-        let move_up = self.bindings.label_for(Action::MoveUp);
-        let move_down = self.bindings.label_for(Action::MoveDown);
-        let confirm = self.bindings.label_for(Action::Confirm);
-        let close = self.bindings.label_for(Action::CloseOverlay);
-        let hints = modal_hint_line(
-            &self.theme,
-            &[
-                Hint::key(move_down, "down"),
-                Hint::key(move_up, "up"),
-                Hint::key(confirm, "assign"),
-                Hint::key(close, "back").pinned(),
-            ],
-            width.saturating_sub(2 + 2 * PAD),
-        );
-        let block = self.themed_overlay_block(&title);
-        let inner = block.inner(area);
-        block.render(area, frame.buffer_mut());
-        let content = Rect::new(
-            inner.x + PAD,
-            inner.y + 1,
-            inner.width.saturating_sub(2 * PAD),
-            inner.height.saturating_sub(1),
-        );
-        let same = yaran_core::human_board::same_person;
-        let items: Vec<ListItem<'static>> = people
-            .iter()
-            .map(|person| {
-                let mut notes = Vec::new();
-                if current.as_deref().is_some_and(|now| same(now, person)) {
-                    notes.push("has it now");
-                }
-                if me.as_deref().is_some_and(|me| same(me, person)) {
-                    notes.push("you");
-                }
-                let note = if notes.is_empty() {
-                    String::new()
-                } else {
-                    format!("  ({})", notes.join(", "))
-                };
-                ListItem::new(Line::from(vec![
-                    Span::styled(person.clone(), Style::default().fg(self.theme.text_fg)),
-                    Span::styled(note, Style::default().fg(self.theme.hint_desc_fg)),
-                ]))
-            })
-            .collect();
-        // The rows above a blank line and the key line, reaching the right
-        // border so the scroll indicator sits right beside them.
-        let list_area = Rect::new(
-            content.x,
-            content.y,
-            inner.right().saturating_sub(content.x),
-            content.height.saturating_sub(2),
-        );
-        let list = PickerList::new(items, Some(selected), "Nobody has a queue on this board.")
-            // The dialog's own right border carries the scroll indicator.
-            .indicator_frame(area)
-            .render(frame, list_area, &self.theme);
-        let mut hint_spans = hints.spans;
-        if let Some(first) = hint_spans.first_mut() {
-            first.content = first.content.trim_start().to_string().into();
-        }
-        Paragraph::new(Line::from(hint_spans)).render(
-            Rect::new(content.x, list_area.bottom() + 1, content.width, 1),
-            frame.buffer_mut(),
-        );
-        self.overlay_layout.active = OverlayMouseLayout::AssignBoardCard {
-            list: list.list,
-            items: list.items,
-            offset: list.offset,
         };
     }
 

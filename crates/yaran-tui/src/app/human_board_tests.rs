@@ -14,7 +14,7 @@ use crate::app::{
     TerminalSelection,
 };
 
-fn at(minute: i64) -> jiff::Timestamp {
+pub(crate) fn at(minute: i64) -> jiff::Timestamp {
     yaran_core::timefmt::utc(2026, 10, 11, 12, 0, 0) + jiff::SignedDuration::from_mins(minute)
 }
 
@@ -32,7 +32,7 @@ fn new_card(kind: CardKind, ticket: Option<&str>, title: &str) -> NewCard {
 }
 
 /// A board with one card of every kind, plus one resolved card.
-fn sample_board() -> Board {
+pub(crate) fn sample_board() -> Board {
     let mut board = Board::default();
     board
         .post(
@@ -68,11 +68,11 @@ fn sample_board() -> Board {
     board
 }
 
-fn key(code: KeyCode) -> KeyEvent {
+pub(crate) fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
 }
 
-fn screen(app: &mut App) -> String {
+pub(crate) fn screen(app: &mut App) -> String {
     let mut terminal = Terminal::new(TestBackend::new(220, 44)).expect("terminal");
     terminal.draw(|frame| app.render(frame)).expect("render");
     let buffer = terminal.backend().buffer().clone();
@@ -102,7 +102,7 @@ fn staged_file(path: &str) -> yaran_core::model::ChangedFile {
 }
 
 /// An app with the board on and `board` written to its yaran home and read.
-fn board_app(board: Option<Board>) -> App {
+pub(crate) fn board_app(board: Option<Board>) -> App {
     let mut app = test_app(default_bindings());
     app.engine.config.ui.human_board = true;
     app.panes.right_hidden = false;
@@ -124,12 +124,12 @@ fn board_app(board: Option<Board>) -> App {
 #[test]
 fn rows_group_open_cards_by_kind_then_show_recent_done() {
     let board = sample_board();
-    let (rows, slots) = board_rows(&board, &Audience::Everyone);
+    let (rows, slots) = board_rows(&board, &Audience::Everyone, None, Grouping::Kind, &[]);
     let headings: Vec<Option<CardKind>> = rows
         .iter()
         .filter_map(|row| match row {
             BoardRow::Heading { kind, .. } => Some(*kind),
-            BoardRow::Card { .. } => None,
+            BoardRow::CategoryHeading { .. } | BoardRow::Card { .. } => None,
         })
         .collect();
     assert_eq!(
@@ -155,7 +155,13 @@ fn rows_group_open_cards_by_kind_then_show_recent_done() {
 
 #[test]
 fn an_empty_board_has_no_rows() {
-    let (rows, slots) = board_rows(&Board::default(), &Audience::Everyone);
+    let (rows, slots) = board_rows(
+        &Board::default(),
+        &Audience::Everyone,
+        None,
+        Grouping::Kind,
+        &[],
+    );
     assert_eq!(rows, Vec::<crate::app::human_board::BoardRow>::new());
     assert_eq!(slots, Vec::<yaran_core::human_board::CardId>::new());
 }
@@ -170,7 +176,7 @@ fn done_shows_only_the_most_recent_few() {
         let id = board.cards.last().unwrap().id.clone();
         board.resolve(id, None, None, at(n)).unwrap();
     }
-    let (rows, slots) = board_rows(&board, &Audience::Everyone);
+    let (rows, slots) = board_rows(&board, &Audience::Everyone, None, Grouping::Kind, &[]);
     assert_eq!(slots.len(), RECENT_DONE);
     assert_eq!(rows.len(), RECENT_DONE + 1);
 }
@@ -1211,9 +1217,9 @@ fn team_app() -> App {
     let mut for_alex = new_card(CardKind::Validate, None, "Check the release");
     for_alex.assignee = Some("Alex".to_string());
     board.post(&for_alex, at(1)).unwrap();
-    board
-        .post(&new_card(CardKind::Info, None, "Deployed"), at(2))
-        .unwrap();
+    let mut news = new_card(CardKind::Info, None, "Deployed");
+    news.category = Some("Operations".to_string());
+    board.post(&news, at(2)).unwrap();
     BoardStore::new(&app.engine.paths.root)
         .update(|current| {
             *current = board;
@@ -1233,6 +1239,7 @@ fn each_person_has_a_tab_and_the_column_opens_on_mine() {
         [
             RightTab::Queue(Some("Sam".to_string())),
             RightTab::Queue(Some("Alex".to_string())),
+            RightTab::Unassigned,
             RightTab::Queue(None),
             RightTab::Changes,
         ]
@@ -1244,19 +1251,41 @@ fn each_person_has_a_tab_and_the_column_opens_on_mine() {
     );
     let text = screen(&mut app);
     assert!(
-        text.contains("Sam 1 \u{2502} Alex 1 \u{2502} All 2"),
+        text.contains("Sam 1 \u{2502} Alex 1 \u{2502} Unassigned 1 \u{2502} All 2"),
         "{text}"
     );
-    assert!(
-        text.contains("Tasks for Alex 1 waiting, 1 update"),
-        "{text}"
-    );
+    assert!(text.contains("Tasks for Alex 1 waiting"), "{text}");
     assert!(text.contains("Check the release"), "{text}");
     assert!(
-        text.contains("Deployed"),
-        "a card for anyone is in every queue: {text}"
+        !text.contains("Deployed"),
+        "a card for anyone waits under Unassigned, not in Alex's queue: {text}"
     );
     assert!(!text.contains("Sign the contract"), "{text}");
+}
+
+#[test]
+fn the_unassigned_tab_holds_the_cards_nobody_has_taken() {
+    let mut app = team_app();
+    app.show_right_tab(RightTab::Unassigned);
+    let text = screen(&mut app);
+    assert!(text.contains("Unassigned tasks"), "{text}");
+    let row = text.lines().find(|line| line.contains("Deployed"));
+    assert!(
+        row.is_some_and(|row| row.contains("Operations")),
+        "the row names its category: {text}"
+    );
+    assert!(
+        !text.contains("Sign the contract") && !text.contains("Check the release"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_board_without_people_has_no_unassigned_tab() {
+    let mut app = team_app();
+    app.engine.config.board.people = Vec::new();
+    app.human_board.settings = None;
+    assert!(!app.right_column_tabs().contains(&RightTab::Unassigned));
 }
 
 #[test]
@@ -1265,8 +1294,10 @@ fn the_tab_keys_walk_the_strip_and_wrap() {
     app.focus = FocusPane::Files;
     app.right_section = RightSection::Board;
     app.handle_key(key(KeyCode::Right)).unwrap();
-    assert_eq!(app.human_board.tab, Some(RightTab::Queue(None)));
+    assert_eq!(app.human_board.tab, Some(RightTab::Unassigned));
     assert_eq!(app.right_section, RightSection::Board);
+    app.handle_key(key(KeyCode::Right)).unwrap();
+    assert_eq!(app.human_board.tab, Some(RightTab::Queue(None)));
     app.handle_key(key(KeyCode::Char('l'))).unwrap();
     assert_eq!(app.human_board.tab, Some(RightTab::Changes));
     assert_eq!(app.right_section, RightSection::Unstaged, "off the board");
@@ -1474,7 +1505,7 @@ fn other_side_says(app: &mut App, from: &str, text: &str, done: ReplyDone) {
 }
 
 /// Every status open on the line, the queued ones too, one per line.
-fn latest_status(app: &App) -> String {
+pub(crate) fn latest_status(app: &App) -> String {
     app.status
         .snapshot()
         .into_iter()
@@ -1602,10 +1633,14 @@ fn assign_opens_a_picker_of_everyone_and_esc_goes_back_to_the_card() {
     app.open_selected_board_card();
     assert!(screen(&mut app).contains("Assign\u{2026}"));
     app.assign_board_card_from_dialog();
-    let PromptState::AssignBoardCard(picker) = &app.prompt else {
+    let PromptState::BoardPicker(picker) = &app.prompt else {
         panic!("the picker opens: {:?}", app.prompt);
     };
-    assert_eq!(picker.people, ["Sam", "Alex"]);
+    assert_eq!(
+        picker.choices,
+        [Some("Sam".to_string()), Some("Alex".to_string()), None],
+        "everyone, then the Unassigned queue"
+    );
     assert_eq!(
         picker.selected, 0,
         "it starts on someone whose queue the card is not in"

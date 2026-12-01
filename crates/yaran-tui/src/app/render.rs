@@ -79,6 +79,7 @@
 //! ├── app::first_load
 //! ├── app::grouped_sidebar_tests
 //! ├── app::human_board_dialog
+//! ├── app::human_board_picker
 //! ├── app::input
 //! ├── app::jcode_models_render
 //! ├── app::jcode_models_results
@@ -6130,12 +6131,7 @@ impl App {
     /// files changed. Publishes each tab's rect for clicks; tabs are separated
     /// by a divider cell with a space either side, so a click cannot land on
     /// the neighbour.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "every right-column tab is measured and placed against the others in one pass"
-    )]
     fn render_right_tabs(&mut self, frame: &mut Frame<'_>, area: Rect) {
-        use super::human_board::RightTab;
         let tabs = self.right_column_tabs();
         let people: Vec<String> = self
             .human_board
@@ -6158,11 +6154,8 @@ impl App {
         for (index, tab) in tabs.iter().enumerate() {
             let active = current.as_ref() == Some(tab);
             let label = tab.label(&people);
-            let count = match (tab, self.human_board.readable()) {
-                (RightTab::Queue(_), Some(board)) => {
-                    let view = tab
-                        .audience()
-                        .unwrap_or(yaran_core::human_board::Audience::Everyone);
+            let count = match (tab.audience(), self.human_board.readable()) {
+                (Some(view), Some(board)) => {
                     let waiting = board.waiting_count_in(&view);
                     let news = board.news_count_in(&view);
                     if waiting > 0 {
@@ -6173,22 +6166,14 @@ impl App {
                         None
                     }
                 }
-                (RightTab::Queue(_), None) => None,
-                (RightTab::Changes, _) => {
-                    (changed_files > 0).then(|| (changed_files.to_string(), quiet))
-                }
+                (Some(_), None) => None,
+                (None, _) => (changed_files > 0).then(|| (changed_files.to_string(), quiet)),
             };
             // A red dot: a card here holds its poster up until a person answers.
             // A green one: something from another side nobody here has read.
-            let (waits, unread) = match tab {
-                RightTab::Queue(_) => {
-                    let view = tab
-                        .audience()
-                        .unwrap_or(yaran_core::human_board::Audience::Everyone);
-                    self.board_queue_marks(&view)
-                }
-                RightTab::Changes => (false, false),
-            };
+            let (waits, unread) = tab
+                .audience()
+                .map_or((false, false), |view| self.board_queue_marks(&view));
             let dots = usize::from(waits) + usize::from(unread);
             let width = display_width(&label)
                 + count
@@ -6611,14 +6596,26 @@ impl App {
         let name = match view {
             yaran_core::human_board::Audience::Person(person) => format!("Tasks for {person}"),
             yaran_core::human_board::Audience::Everyone => "Tasks for Human".to_string(),
+            yaran_core::human_board::Audience::Unassigned => "Unassigned tasks".to_string(),
+        };
+        let category = self.human_board.category.as_deref();
+        let name = match category {
+            Some(category) => format!("{name} \u{b7} {category}"),
+            None => name,
         };
         let name = Span::styled(name, self.theme.title_style(focused));
         let max_w = u16::try_from(max_width).unwrap_or(u16::MAX);
         let Some(board) = self.human_board.readable() else {
             return Line::from(ellipsize_spans(vec![name], max_w));
         };
-        let waiting = board.waiting_count_in(&view);
-        let news = board.news_count_in(&view);
+        // The counts follow the category filter, as the rows do.
+        let shown = || {
+            board.cards.iter().filter(|card| {
+                card.is_open() && card.is_in(&view) && super::human_board::passes(category, card)
+            })
+        };
+        let waiting = shown().filter(|card| card.kind.waits_on_human()).count();
+        let news = shown().filter(|card| !card.kind.waits_on_human()).count();
         let attention = Style::default()
             .fg(self.theme.session_attention)
             .add_modifier(Modifier::BOLD);
@@ -6628,7 +6625,7 @@ impl App {
         let mut full = vec![name.clone()];
         if waiting > 0 {
             full.push(Span::raw(" "));
-            let urgent = board.urgent_count_in(&view);
+            let urgent = shown().filter(|card| card.priority.is_urgent()).count();
             full.push(Span::styled(
                 if urgent > 0 {
                     format!("{waiting} waiting ({urgent} urgent)")
@@ -6774,6 +6771,29 @@ impl App {
         }
     }
 
+    /// A group heading of the board: its words, then its count in `tone`.
+    fn board_heading_line(
+        &self,
+        label: &str,
+        tone: Color,
+        count: usize,
+        width: usize,
+    ) -> Line<'static> {
+        let count = format!(" {count}");
+        Line::from(vec![
+            Span::styled(
+                super::human_board::fit_width(
+                    &format!(" {label}"),
+                    width.saturating_sub(display_width(&count)),
+                ),
+                Style::default()
+                    .fg(self.theme.help_section_header_fg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(count, Style::default().fg(tone)),
+        ])
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "headings, cards and the selection share one viewport computation"
@@ -6786,11 +6806,14 @@ impl App {
         selected_slot: Option<usize>,
         focus: FocusState,
     ) {
-        use super::human_board::{BoardRow, DONE_HEADING, board_rows, fit_width};
+        use super::human_board::{
+            BoardRow, DONE_HEADING, Grouping, NO_CATEGORY_HEADING, fit_width,
+        };
 
         let dim = Style::default().fg(self.theme.hint_dim_desc_fg);
         let view = self.human_board.view();
-        let (rows, _) = board_rows(board, &view);
+        let grouping = self.human_board.grouping;
+        let (rows, _) = self.human_board.rows(board);
         // Beside people's queues, the every-card view names whose each card is.
         let show_assignee = view == yaran_core::human_board::Audience::Everyone
             && self
@@ -6799,14 +6822,27 @@ impl App {
                 .as_ref()
                 .is_some_and(yaran_core::human_board::BoardSettings::has_people);
         if rows.is_empty() {
-            let (headline, hint) = match view {
-                yaran_core::human_board::Audience::Person(person) => (
+            let palette = self.bindings.label_for(Action::OpenPalette);
+            let (headline, hint) = match (&self.human_board.category, view) {
+                (Some(category), _) => (
+                    format!("Nothing here is filed under {category}."),
+                    format!(
+                        "Run filter-board-by-category from the palette ({palette}) and pick \
+                         Every category to see every card."
+                    ),
+                ),
+                (None, yaran_core::human_board::Audience::Person(person)) => (
                     format!("Nothing waits on {person} right now."),
                     format!("Agents put cards here with yaran board post --for {person}."),
                 ),
-                yaran_core::human_board::Audience::Everyone => (
+                (None, yaran_core::human_board::Audience::Everyone) => (
                     "Nothing needs you right now.".to_string(),
                     "Agents put cards here with yaran board post.".to_string(),
+                ),
+                (None, yaran_core::human_board::Audience::Unassigned) => (
+                    "Every card has someone on it.".to_string(),
+                    "Cards posted with --for anyone wait here until someone takes them."
+                        .to_string(),
                 ),
             };
             let lines = vec![
@@ -6848,19 +6884,12 @@ impl App {
                         Some(kind) => (kind.heading(), self.theme.help_section_header_fg),
                         None => (DONE_HEADING, self.theme.hint_dim_desc_fg),
                     };
-                    let count = format!(" {count}");
-                    Line::from(vec![
-                        Span::styled(
-                            fit_width(
-                                &format!(" {label}"),
-                                width.saturating_sub(display_width(&count)),
-                            ),
-                            Style::default()
-                                .fg(self.theme.help_section_header_fg)
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::styled(count, Style::default().fg(tone)),
-                    ])
+                    self.board_heading_line(label, tone, *count, width)
+                }
+                BoardRow::CategoryHeading { category, count } => {
+                    self.mouse_layout.board_row_to_slot.push(None);
+                    let label = category.as_deref().unwrap_or(NO_CATEGORY_HEADING);
+                    self.board_heading_line(label, self.theme.help_section_header_fg, *count, width)
                 }
                 BoardRow::Card { id, slot } => {
                     self.mouse_layout.board_row_to_slot.push(Some(*slot));
@@ -6907,12 +6936,25 @@ impl App {
                         .as_deref()
                         .filter(|_| show_assignee)
                         .map_or_default(|person| format!("{person} "));
-                    let fixed = display_width(marker)
+                    let mut fixed = display_width(marker)
                         + 1
                         + display_width(&reference)
                         + 1
                         + display_width(&who);
                     let age_width = display_width(&age) + 2;
+                    // The category gives way before the title is cut short. The
+                    // category view names each card's kind there instead.
+                    let tag = match grouping {
+                        Grouping::Kind => card.category.as_deref(),
+                        Grouping::Category => Some(card.kind.as_str()),
+                    };
+                    let mut tag = tag.map_or_default(|tag| format!("{tag} "));
+                    if width.saturating_sub(fixed + display_width(&tag) + age_width + 1)
+                        < BOARD_TITLE_FLOOR
+                    {
+                        tag.clear();
+                    }
+                    fixed += display_width(&tag);
                     let title_budget = width.saturating_sub(fixed + age_width + 1);
                     let title = fit_width(&card.title, title_budget);
                     let padding = width
@@ -6930,6 +6972,7 @@ impl App {
                         Span::styled(" ", base),
                         Span::styled(title, base.fg(title_tone)),
                         Span::styled(" ".repeat(padding), base),
+                        Span::styled(tag, base.fg(self.theme.hint_dim_desc_fg)),
                         Span::styled(who, base.fg(self.theme.hint_desc_fg)),
                         Span::styled(age, base.fg(self.theme.hint_dim_desc_fg)),
                         Span::styled(" ", base),
@@ -14909,7 +14952,7 @@ impl App {
             PromptState::FirstLoad(_) => self.render_first_load_prompt_overlay(frame),
             PromptState::AgentInfo(_) => self.render_agent_info_prompt(frame),
             PromptState::HumanBoardCard { .. } => self.render_human_board_card_prompt(frame),
-            PromptState::AssignBoardCard(_) => self.render_assign_board_card_prompt(frame),
+            PromptState::BoardPicker(_) => self.render_board_picker_prompt(frame),
             PromptState::ProjectInfo(_) => self.render_project_info_prompt(frame),
             PromptState::ConfirmChangeBaseBranch(_) => {
                 self.render_confirm_change_base_branch_prompt(frame);
@@ -16665,6 +16708,8 @@ fn compact_age_for(card: &yaran_core::human_board::Card, now: jiff::Timestamp) -
 /// The dot a board tab or row wears: red for a card waiting on a person,
 /// green for something unread from another side.
 const BOARD_DOT: &str = "\u{25cf}";
+/// The title width a board row keeps before it shows the card's category.
+const BOARD_TITLE_FLOOR: usize = 16;
 
 pub(super) fn age_words(compact: &str) -> String {
     if compact == "now" {

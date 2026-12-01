@@ -145,7 +145,7 @@ pub(super) fn outside_click_policy(prompt: &PromptState) -> OutsideClickPolicy {
         | PromptState::ChangeProjectDefaultProvider(_)
         | PromptState::SetTailscaleMode(_)
         | PromptState::SetCloudMode(_)
-        | PromptState::AssignBoardCard(_)
+        | PromptState::BoardPicker(_)
         | PromptState::WatchRules(_)
         | PromptState::PullRequests(_)
         | PromptState::ChangeTheme(_)
@@ -405,7 +405,7 @@ impl App {
                 self.resolve_human_board_card(super::human_board::CardExit::Close);
             }
             // Same as its Esc: the card dialog it was opened from comes back.
-            PromptState::AssignBoardCard(_) => self.leave_board_assign_picker(),
+            PromptState::BoardPicker(_) => self.leave_board_picker(),
             PromptState::ConfirmDeleteTerminal { .. } => {
                 self.resolve_confirm_delete_terminal(ConfirmAnswer::Cancel);
             }

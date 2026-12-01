@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 import type { BoardCard, BoardView } from "@/lib/boardApi"
 import { proseText, type Prose } from "@/lib/prose"
@@ -23,6 +23,7 @@ const api = {
   reply: vi.fn(),
   assign: vi.fn(),
   priority: vi.fn(),
+  category: vi.fn(),
   requestSummary: vi.fn(),
 }
 vi.mock("@/lib/boardApi", async (importOriginal) => {
@@ -65,12 +66,14 @@ function card(over: Partial<BoardCard> & { id: number }): BoardCard {
     label: `#${over.id}`,
     waiting: false,
     reply_agent: null,
+    // In my queue, the one the dialog opens on, unless a test says otherwise.
+    assignee: "Sam",
     ...over,
   }
 }
 
 function board(cards: BoardCard[]): BoardView {
-  return { people: ["Sam", "Alex"], me: "Sam", cards, problems: [] }
+  return { people: ["Sam", "Alex"], categories: ["Technical", "Finance"], me: "Sam", cards, problems: [] }
 }
 
 /** The plain spelling of the last success toast. */
@@ -81,10 +84,12 @@ function lastToast(): string {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.clear()
   api.resolve.mockResolvedValue({ changed: true })
   api.reply.mockResolvedValue({ sent_to: "Fixer" })
   api.assign.mockResolvedValue({ changed: true })
   api.priority.mockResolvedValue({ changed: true })
+  api.category.mockResolvedValue({ changed: true })
 })
 
 afterEach(() => cleanup())
@@ -106,24 +111,118 @@ describe("BoardDialog", () => {
     expect(api.requestSummary).not.toHaveBeenCalled()
   })
 
-  it("opens on my queue, grouped by kind, and All shows the other queues too", async () => {
+  it("opens on my queue, keeps unassigned cards under Unassigned, and All shows every queue", async () => {
     api.get.mockResolvedValue(
       board([
         card({ id: 1, title: "Approve the terms" }),
         card({ id: 2, kind: "validate", title: "Check the phone page", assignee: "Alex" }),
-        card({ id: 3, kind: "info", title: "Merged the fix" }),
+        card({ id: 3, kind: "info", title: "Merged the fix", assignee: undefined, category: "Technical" }),
       ]),
     )
     render(<BoardDialog />)
 
     expect(await screen.findByText("Approve the terms")).toBeTruthy()
     expect(screen.getByText("Tasks for you (1)")).toBeTruthy()
-    expect(screen.getByText("What happened (1)")).toBeTruthy()
+    expect(screen.queryByText("Merged the fix")).toBeNull()
     expect(screen.queryByText("Check the phone page")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Unassigned/ }))
+    expect(screen.getByText("Merged the fix")).toBeTruthy()
+    expect(screen.getByText("Technical")).toBeTruthy()
+    expect(screen.queryByText("Approve the terms")).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: /^All/ }))
     expect(screen.getByText("Check the phone page")).toBeTruthy()
     expect(screen.getByText("Validation (1)")).toBeTruthy()
+  })
+
+  it("files a card under a category and says so", async () => {
+    api.get.mockResolvedValue(board([card({ id: 8, title: "Renew the domain" })]))
+    render(<BoardDialog />)
+    fireEvent.click(await screen.findByText("Renew the domain"))
+
+    fireEvent.click(screen.getByRole("button", { name: /Category: none/ }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Finance" }))
+    await waitFor(() => expect(api.category).toHaveBeenCalledWith(8, "Finance"))
+    expect(lastToast()).toContain("filed under")
+  })
+
+  it("narrows the list to one category and keeps the queue counts whole", async () => {
+    api.get.mockResolvedValue(
+      board([
+        card({ id: 1, title: "Renew the domain", category: "Finance" }),
+        card({ id: 2, title: "Rotate the keys", category: "Technical" }),
+      ]),
+    )
+    render(<BoardDialog />)
+    await screen.findByText("Rotate the keys")
+
+    fireEvent.click(screen.getByRole("button", { name: /Showing: every category/ }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Finance" }))
+    await waitFor(() => expect(screen.queryByText("Rotate the keys")).toBeNull())
+    expect(screen.getByText("Renew the domain")).toBeTruthy()
+    expect(screen.getByRole("button", { name: /^Sam\s*2$/ })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: /Showing: Finance/ }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Every category" }))
+    await screen.findByText("Rotate the keys")
+  })
+
+  it("says so when nothing is filed under the category shown", async () => {
+    api.get.mockResolvedValue(board([card({ id: 1, title: "Renew the domain", category: "Finance" })]))
+    render(<BoardDialog />)
+    await screen.findByText("Renew the domain")
+    fireEvent.click(screen.getByRole("button", { name: /Showing: every category/ }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Technical" }))
+    await screen.findByText(/Nothing here is filed under/)
+    expect(screen.queryByText("Renew the domain")).toBeNull()
+  })
+
+  it("groups the list by category, names each row's kind, and remembers it on this device", async () => {
+    api.get.mockResolvedValue(
+      board([
+        card({ id: 1, title: "Renew the domain", category: "Finance" }),
+        card({ id: 2, kind: "validate", title: "Check the keys", category: "Technical" }),
+        card({ id: 3, title: "Pick a date" }),
+      ]),
+    )
+    render(<BoardDialog />)
+    await screen.findByText("Pick a date")
+    fireEvent.click(screen.getByRole("button", { name: "By category" }))
+    expect(screen.getByRole("button", { name: "By category" }).getAttribute("aria-pressed")).toBe("true")
+    const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)
+    expect(headings).toEqual(["Technical (1)", "Finance (1)", "No category (1)"])
+    expect(screen.getByText("validate")).toBeTruthy()
+
+    cleanup()
+    render(<BoardDialog />)
+    expect(await screen.findByText("No category (1)")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "By category" }))
+    expect(screen.getByText("Tasks for you (2)")).toBeTruthy()
+  })
+
+  it("groups by kind, with no switch, when a remembered category view has nothing to group", async () => {
+    localStorage.setItem("yaran:board-grouping", "category")
+    api.get.mockResolvedValue({ ...board([card({ id: 1, title: "Pick a date" })]), categories: [] })
+    render(<BoardDialog />)
+    await screen.findByText("Pick a date")
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Tasks for you (1)"])
+    expect(screen.queryByRole("button", { name: "By category" })).toBeNull()
+  })
+
+  it("keeps focus on a card when a group above it empties on the next poll", async () => {
+    const check = card({ id: 2, kind: "validate", title: "Check the page" })
+    api.get.mockResolvedValue(board([card({ id: 1, title: "Approve the terms" }), check]))
+    render(<BoardDialog />)
+    const row = (await screen.findByText("Check the page")).closest("button")!
+    row.focus()
+
+    api.get.mockResolvedValue(board([card({ id: 1, title: "Approve the terms", resolved_at: "2026-11-19T01:00:00Z" }), check]))
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"))
+    })
+    await waitFor(() => expect(screen.queryByText("Tasks for you (1)")).toBeNull())
+    expect(document.activeElement).toBe(row)
   })
 
   it("marks a card done from its view when the reply box is empty", async () => {

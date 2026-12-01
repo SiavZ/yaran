@@ -403,6 +403,12 @@ pub enum Action {
     /// Flip `ui.human_board`: whether the right column shows the human board
     /// ("Tasks for Human") in place of the staged list and the commit box.
     ToggleHumanBoard,
+    /// File the board's selected card under one of `[board] categories`.
+    BoardCardCategory,
+    /// Show only the board cards filed under one category, or every one again.
+    FilterBoardByCategory,
+    /// Group the board's open cards by category, or by kind again.
+    ToggleBoardCategoryView,
     /// Palette-only Yaran Cloud commands: pair this machine through a browser
     /// login, unpair it, rotate its tunnel token, show its pairing, and show the
     /// QR code that adds the organization to the phone app.
@@ -620,6 +626,9 @@ impl Action {
             Action::ToggleAlwaysShowTabs => "toggle_always_show_tabs",
             Action::ToggleTabReachesAgent => "toggle_tab_reaches_agent",
             Action::ToggleHumanBoard => "toggle_human_board",
+            Action::BoardCardCategory => "board_card_category",
+            Action::FilterBoardByCategory => "filter_board_by_category",
+            Action::ToggleBoardCategoryView => "toggle_board_category_view",
             Action::CloudLogin => "cloud_login",
             Action::CloudLogout => "cloud_logout",
             Action::CloudRotateToken => "cloud_rotate_token",
@@ -965,6 +974,13 @@ impl Action {
             Action::ToggleHumanBoard => {
                 "Show or hide the human board (Tasks for Human) in place of the staged list and commit box."
             }
+            Action::BoardCardCategory => "File the selected board card under a category.",
+            Action::FilterBoardByCategory => {
+                "Show only the board cards filed under one category, or every category again."
+            }
+            Action::ToggleBoardCategoryView => {
+                "Group the board's open cards by category, or by kind again."
+            }
             Action::CloudLogin => "Pair this machine with a Yaran Cloud organization.",
             Action::CloudLogout => {
                 "Unpair this machine from Yaran Cloud and delete its credentials."
@@ -1109,6 +1125,9 @@ impl Action {
             | Action::ReloadBinary
             | Action::SetCloudMode
             | Action::ToggleHumanBoard
+            | Action::BoardCardCategory
+            | Action::FilterBoardByCategory
+            | Action::ToggleBoardCategoryView
             | Action::CloudLogin
             | Action::CloudLogout
             | Action::CloudRotateToken

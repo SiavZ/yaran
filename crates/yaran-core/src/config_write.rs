@@ -2754,6 +2754,7 @@ fn patch_fork_sections(doc: &mut DocumentMut, config: &Config) {
         "news_close_hours",
         config.board.news_close_hours,
     );
+    patch_table_string_array(doc, "board", "categories", &config.board.categories);
     crate::cloud::config_patch::patch_cloud(doc, &config.cloud);
 }
 

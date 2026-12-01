@@ -286,7 +286,7 @@ pub(crate) fn modal_spec(prompt: &PromptState) -> Option<ModalSpec> {
         | PromptState::SetCloudMode(_)
         // The board's Assign: one row per person, and picking one assigns the
         // card. Rows and nothing else.
-        | PromptState::AssignBoardCard(_)
+        | PromptState::BoardPicker(_)
         // Rules on live tabs; Enter toggles the highlighted one's arm state
         // and the list stays open. Rows only, no buttons.
         | PromptState::WatchRules(_)
@@ -420,7 +420,7 @@ pub(crate) fn prompt_text_inputs(prompt: &PromptState) -> Vec<&TextInput> {
         | PromptState::ChangeProjectDefaultProvider(_)
         | PromptState::SetTailscaleMode(_)
         | PromptState::SetCloudMode(_)
-        | PromptState::AssignBoardCard(_)
+        | PromptState::BoardPicker(_)
         | PromptState::WatchRules(_)
         | PromptState::PullRequests(_)
         | PromptState::ProjectActions(_)
@@ -530,7 +530,7 @@ pub(crate) fn layout_publishes_confirm_button(layout: &OverlayMouseLayout) -> bo
         | OverlayMouseLayout::SetCloudMode { .. }
         | OverlayMouseLayout::WatchRules { .. }
         | OverlayMouseLayout::OrphanWorktrees { .. }
-        | OverlayMouseLayout::AssignBoardCard { .. }
+        | OverlayMouseLayout::BoardPicker { .. }
         | OverlayMouseLayout::AddProjectFailed { .. }
         | OverlayMouseLayout::AgentInfo { .. }
         | OverlayMouseLayout::FirstLoad { .. }
@@ -1153,30 +1153,33 @@ pub(super) mod tests {
                 }),
             ),
             (
-                "AssignBoardCard",
-                PromptState::AssignBoardCard(crate::app::AssignBoardCardPrompt {
-                    card: Box::new(yaran_core::human_board::Card {
-                        id: yaran_core::human_board::CardId::plain(14),
-                        assignee: Some("Sam".to_string()),
-                        kind: yaran_core::human_board::CardKind::Task,
-                        priority: yaran_core::human_board::Priority::Normal,
-                        ticket: None,
-                        title: "Sign the contract".to_string(),
-                        detail: None,
-                        summary: None,
-                        from: Some("orchestrator".to_string()),
-                        created_at: jiff::Timestamp::now(),
-                        updated_at: jiff::Timestamp::now(),
-                        resolved_at: None,
-                        resolved_by: None,
-                        resolution: None,
-                        origin: None,
-                        assigned_by: None,
-                        blocking: false,
-                        relayed_at: None,
-                        thread: Vec::new(),
-                    }),
-                    people: vec!["Sam".to_string(), "Alex".to_string()],
+                "BoardPicker",
+                PromptState::BoardPicker(crate::app::BoardPickerPrompt {
+                    pick: crate::app::human_board_picker::BoardPick::Assignee(Box::new(
+                        yaran_core::human_board::Card {
+                            id: yaran_core::human_board::CardId::plain(14),
+                            assignee: Some("Sam".to_string()),
+                            category: None,
+                            kind: yaran_core::human_board::CardKind::Task,
+                            priority: yaran_core::human_board::Priority::Normal,
+                            ticket: None,
+                            title: "Sign the contract".to_string(),
+                            detail: None,
+                            summary: None,
+                            from: Some("orchestrator".to_string()),
+                            created_at: jiff::Timestamp::now(),
+                            updated_at: jiff::Timestamp::now(),
+                            resolved_at: None,
+                            resolved_by: None,
+                            resolution: None,
+                            origin: None,
+                            assigned_by: None,
+                            blocking: false,
+                            relayed_at: None,
+                            thread: Vec::new(),
+                        },
+                    )),
+                    choices: vec![Some("Sam".to_string()), Some("Alex".to_string()), None],
                     selected: 1,
                     back: Box::new(PromptState::None),
                 }),
@@ -1409,6 +1412,7 @@ pub(super) mod tests {
                     card: Box::new(yaran_core::human_board::Card {
                         id: yaran_core::human_board::CardId::plain(12),
                         assignee: None,
+                        category: None,
                         kind: yaran_core::human_board::CardKind::Validate,
                         priority: yaran_core::human_board::Priority::High,
                         ticket: Some("4812".to_string()),
@@ -1438,6 +1442,7 @@ pub(super) mod tests {
                     card: Box::new(yaran_core::human_board::Card {
                         id: yaran_core::human_board::CardId::plain(13),
                         assignee: None,
+                        category: None,
                         kind: yaran_core::human_board::CardKind::Confirm,
                         priority: yaran_core::human_board::Priority::Normal,
                         ticket: None,

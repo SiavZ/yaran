@@ -31,6 +31,7 @@
 //! ├── app::hint_lines
 //! ├── app::human_board
 //! ├── app::human_board_dialog
+//! ├── app::human_board_picker
 //! ├── app::human_board_relay
 //! ├── app::input
 //! ├── app::jcode_models
@@ -165,6 +166,8 @@
 //! ├── app::human_board
 //! ├── app::human_board::tests
 //! ├── app::human_board_dialog
+//! ├── app::human_board_picker
+//! ├── app::human_board_picker::tests
 //! ├── app::human_board_relay
 //! ├── app::input
 //! ├── app::jcode_models
@@ -2446,15 +2449,17 @@ pub(crate) struct SetTailscaleModeOption {
     pub(crate) is_current: bool,
 }
 
-/// The human board's Assign: pick whose queue a task card goes to.
+/// The human board's picker: whose queue a task card goes to, what a card is
+/// filed under, or which category the board pane shows.
 #[derive(Clone, Debug)]
-pub(crate) struct AssignBoardCardPrompt {
-    pub(crate) card: Box<yaran_core::human_board::Card>,
-    /// Everyone with a queue on the board, in `[board] people` order.
-    pub(crate) people: Vec<String>,
+pub(crate) struct BoardPickerPrompt {
+    pub(crate) pick: human_board_picker::BoardPick,
+    /// The rows in order (`[board] people` or `[board] categories` order).
+    /// `None` is the Unassigned queue, no category, or every category.
+    pub(crate) choices: Vec<Option<String>>,
     pub(crate) selected: usize,
-    /// The card dialog the picker was opened from, back on screen when the
-    /// picker is left without a choice.
+    /// What the picker was opened over (the card dialog, for Assign), back on
+    /// screen when the picker is left without a choice.
     pub(crate) back: Box<PromptState>,
 }
 
@@ -3770,7 +3775,7 @@ pub(crate) enum PromptState {
     SetTailscaleMode(SetTailscaleModePrompt),
     SetCloudMode(SetCloudModePrompt),
     /// The human board's Assign picker.
-    AssignBoardCard(AssignBoardCardPrompt),
+    BoardPicker(BoardPickerPrompt),
     WatchRules(WatchRulesPrompt),
     /// The five Yaran Cloud modals; the family follows the stage (see
     /// [`crate::app::cloud_commands`]).
@@ -5036,7 +5041,7 @@ pub(crate) enum OverlayMouseLayout {
         items: usize,
         offset: usize,
     },
-    AssignBoardCard {
+    BoardPicker {
         list: Rect,
         items: usize,
         offset: usize,
@@ -5905,6 +5910,7 @@ mod first_load;
 mod hangup;
 mod human_board;
 mod human_board_dialog;
+mod human_board_picker;
 mod human_board_relay;
 mod input;
 pub(crate) mod modal;
@@ -8190,6 +8196,18 @@ impl App {
             }
             "toggle-human-board" => {
                 self.toggle_human_board();
+                Ok(())
+            }
+            "board-card-category" => {
+                self.open_board_category_picker();
+                Ok(())
+            }
+            "filter-board-by-category" => {
+                self.open_board_filter_picker();
+                Ok(())
+            }
+            "toggle-board-category-view" => {
+                self.toggle_board_category_view();
                 Ok(())
             }
             "toggle-nerd-font-icons" => {

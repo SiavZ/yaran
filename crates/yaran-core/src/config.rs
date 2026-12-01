@@ -81,6 +81,7 @@
 //! ├── engine::worktree_removal_race_tests
 //! ├── file_drop
 //! ├── git
+//! ├── human_board::category
 //! ├── human_board::cli
 //! ├── human_board::settings
 //! ├── leftover_folders
@@ -170,6 +171,7 @@
 //! ├── yaran-web::auth::cookie
 //! ├── yaran-web::auth::routes
 //! ├── yaran-web::background
+//! ├── yaran-web::board_routes::category
 //! ├── yaran-web::board_routes::summary
 //! ├── yaran-web::board_routes::tests
 //! ├── yaran-web::bootstrap
@@ -4339,6 +4341,8 @@ pub struct BoardConfig {
     /// Hours after which an open news card ("What happened") closes by itself.
     /// 0 keeps news open until somebody marks it done.
     pub news_close_hours: u32,
+    /// What a card can be about (`--category`). Empty accepts any category.
+    pub categories: Vec<String>,
 }
 
 impl Default for BoardConfig {
@@ -4354,9 +4358,23 @@ impl Default for BoardConfig {
             relay_to: String::new(),
             relay_transport: "auto".to_string(),
             news_close_hours: DEFAULT_BOARD_NEWS_CLOSE_HOURS,
+            categories: DEFAULT_BOARD_CATEGORIES
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
         }
     }
 }
+
+/// Default for [`BoardConfig::categories`].
+pub const DEFAULT_BOARD_CATEGORIES: &[&str] = &[
+    "Technical",
+    "Security",
+    "Business logic",
+    "Finance",
+    "Legal",
+    "Operations",
+];
 
 /// Default for [`BoardConfig::news_close_hours`].
 pub const DEFAULT_BOARD_NEWS_CLOSE_HOURS: u32 = 4;

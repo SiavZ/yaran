@@ -183,7 +183,7 @@ fn published_list(layout: OverlayMouseLayout) -> (Rect, usize, usize) {
             items,
             offset,
         }
-        | OverlayMouseLayout::AssignBoardCard {
+        | OverlayMouseLayout::BoardPicker {
             list,
             items,
             offset,
@@ -684,28 +684,26 @@ fn fixture(app: &mut App, name: &str) -> PickerFixture {
                 row_height: 1,
             }
         }
-        "AssignBoardCard" => {
+        "BoardPicker" => {
             let base = super::modal::tests::every_prompt(app)
                 .into_iter()
                 .find_map(|(name, prompt)| match prompt {
-                    PromptState::AssignBoardCard(picker) if name == "AssignBoardCard" => {
-                        Some(picker)
-                    }
+                    PromptState::BoardPicker(picker) if name == "BoardPicker" => Some(picker),
                     _ => None,
                 })
-                .expect("the registry builds an AssignBoardCard prompt");
+                .expect("the registry builds an BoardPicker prompt");
             let names = names("person-");
             let assign = |people: &[String]| {
                 let mut picker = base.clone();
-                picker.people = people.to_vec();
+                picker.choices = people.iter().cloned().map(Some).collect();
                 picker.selected = 0;
-                PromptState::AssignBoardCard(picker)
+                PromptState::BoardPicker(picker)
             };
             PickerFixture {
                 tall: assign(&names),
                 last_label: last(&names),
                 empty: assign(&[]),
-                empty_text: "Nobody has a queue",
+                empty_text: "Nothing to pick from",
                 row_height: 1,
             }
         }
