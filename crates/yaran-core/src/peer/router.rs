@@ -8,9 +8,13 @@
 //! - Either endpoint in a shared workspace for other provider combinations,
 //!   unless the target is jcode: always AMQ. Claude Peers keys a registration
 //!   by working directory, so it cannot tell mixed-provider agents apart.
-//! - Otherwise `auto` sends to a Claude or jcode target over Claude Peers
-//!   (the broker is then required, not a best-effort preference) and to
-//!   anything else over AMQ. `--transport amq` is the manual override.
+//! - Otherwise `auto` sends to a Claude target over Claude Peers (the broker
+//!   is then required, not a best-effort preference) and to anything else,
+//!   jcode included, over AMQ. `--transport amq` is the manual override.
+//! - jcode takes Claude Peers only when asked with `--transport claude-peers`:
+//!   jcode accepts the push and then drops it, with no error anywhere, so an
+//!   `auto` send would report success for a message nobody gets. AMQ keeps
+//!   the message in the agent's inbox until it is read.
 //! - A jcode target's registration is the claude-peers server its jcode
 //!   session runs (`JCODE_MCP_CHANNEL_SESSION` in its environment), found by
 //!   directory, shared workspace or not. Older jcode shared one server across
@@ -75,8 +79,8 @@ yaran peer - route messages between Yaran agent sessions
 Subcommands:
   yaran peer send [--from <handle>] [--transport auto|amq|claude-peers] <target> <message...>
                        Send through the Yaran router. Claude-to-Claude routes
-                       always use Claude Peers, as do routes to jcode agents;
-                       other shared routes use AMQ.
+                       always use Claude Peers; every other route, jcode
+                       agents included, uses AMQ unless --transport says otherwise.
   yaran peer list        List Yaran sessions and transport health.
   yaran peer sync-amq    Reconcile AMQ's agent registry from sessions.sqlite3.
 
@@ -215,7 +219,7 @@ fn run_peer_list(
     } else {
         for session in &sessions {
             let note = match (&peers, &processes) {
-                (Some(peers), Some(processes)) if session.takes_claude_peers() => {
+                (Some(peers), Some(processes)) if session.is_claude() => {
                     match reachable_claude_peer(session, peers, processes) {
                         Ok(_) => "",
                         Err(Unreachable::Unregistered) => {
@@ -543,8 +547,10 @@ fn choose_transport(
             ensure_claude_peers_target(target)?;
             Ok(ChosenTransport::ClaudePeers)
         }
+        // jcode drops Claude Peers pushes without an error, so only a Claude
+        // target takes them by default.
         TransportPreference::Auto => {
-            if takes_claude_peers(target.session.as_ref()) {
+            if is_claude_session(target.session.as_ref()) {
                 Ok(ChosenTransport::ClaudePeers)
             } else {
                 Ok(ChosenTransport::Amq)
@@ -599,9 +605,10 @@ fn claude_peers_sender(
     message: &str,
     processes: &ProcessTable,
 ) -> (String, String) {
-    // A sender whose channel is off would never see the reply pushed back.
+    // A sender whose channel is off would never see the reply pushed back,
+    // and nor would a jcode sender, which drops pushes: both get the hint.
     if let Some(session) = sender.session.as_ref()
-        && session.takes_claude_peers()
+        && session.is_claude()
         && let Ok(id) = reachable_claude_peer(session, peers, processes)
     {
         return (id, message.to_string());

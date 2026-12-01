@@ -76,9 +76,10 @@ impl PeerSession {
         self.provider == "claude"
     }
 
-    /// Whether Claude Peers can reach the agent: Claude and jcode. A jcode
-    /// agent's registration is found by directory and jcode's per-session
-    /// marker, because jcode's MCP servers run under the jcode daemon.
+    /// Whether Claude Peers can reach the agent at all: Claude and jcode. A
+    /// jcode agent's registration is found by directory and jcode's
+    /// per-session marker, because jcode's MCP servers run under the jcode
+    /// daemon. Only an explicit `--transport claude-peers` uses it for jcode.
     pub fn takes_claude_peers(&self) -> bool {
         self.is_claude() || self.provider == "jcode"
     }
