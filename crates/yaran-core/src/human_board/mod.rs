@@ -10,7 +10,9 @@
 //!
 //! A board can have several people on it (`[board] people`), each with a
 //! queue of their own: a card is assigned to one of them (`--for`), or to
-//! nobody, which puts it in everybody's queue.
+//! nobody, which puts it in the Unassigned queue until someone takes it. A
+//! card can also be filed under a category (`[board] categories`, see
+//! [`category`]) saying what it is about.
 //!
 //! # Storage
 //!
@@ -32,6 +34,7 @@
 //! passed through [`crate::sanitize::for_terminal`] before it is stored or
 //! shown and is bounded in length. Nothing on the board is ever executed.
 
+pub mod category;
 pub mod cli;
 pub mod id;
 pub mod markdown;
@@ -48,6 +51,7 @@ use anyhow::{Result, bail};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+pub use category::{MAX_CATEGORY_CHARS, same_category};
 pub use id::CardId;
 pub use settings::BoardSettings;
 pub use store::{BoardSnapshot, BoardStore, BoardWatcher};
@@ -307,9 +311,12 @@ pub struct Card {
     #[serde(default, skip_serializing_if = "Priority::is_normal")]
     pub priority: Priority,
     /// Whose queue the card is in: one of `[board] people`, or nobody, which
-    /// puts it in everybody's.
+    /// puts it in the Unassigned queue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<String>,
+    /// What the card is about: one of `[board] categories`, or none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
     /// The ticket the card is about, when it is about one. An open card is
     /// unique per (ticket, kind, assignee): posting again updates it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -486,11 +493,18 @@ impl Card {
             .is_none_or(|assignee| same_person(assignee, person))
     }
 
-    /// Whether the card is in the queue `view` shows.
+    /// Whether the card is in the queue `view` shows. A person's queue holds
+    /// the cards assigned to them; a card assigned to nobody is in the
+    /// Unassigned queue instead, though [`Card::is_for`] still counts it as
+    /// everybody's business.
     pub fn is_in(&self, view: &Audience<'_>) -> bool {
         match view {
             Audience::Everyone => true,
-            Audience::Person(person) => self.is_for(person),
+            Audience::Person(person) => self
+                .assignee
+                .as_deref()
+                .is_some_and(|assignee| same_person(assignee, person)),
+            Audience::Unassigned => self.assignee.is_none(),
         }
     }
 
@@ -539,8 +553,10 @@ pub struct Board {
 pub enum Audience<'a> {
     /// Every card on the board.
     Everyone,
-    /// One person's cards and the unassigned ones.
+    /// The cards assigned to one person.
     Person(&'a str),
+    /// The cards assigned to nobody yet.
+    Unassigned,
 }
 
 /// Whether two spellings name the same person: names are matched
@@ -556,6 +572,8 @@ pub struct NewCard {
     pub kind: Option<CardKind>,
     /// Whose queue it goes in; `None` is nobody's in particular.
     pub assignee: Option<String>,
+    /// `None` keeps an updated card's category and gives a new card none.
+    pub category: Option<String>,
     /// `None` keeps an updated card's priority and gives a new card the
     /// ordinary one.
     pub priority: Option<Priority>,
@@ -662,6 +680,10 @@ impl Board {
             .assignee
             .as_deref()
             .and_then(|assignee| clean_line(assignee, MAX_FROM_CHARS));
+        let category = card
+            .category
+            .as_deref()
+            .and_then(|category| clean_line(category, MAX_CATEGORY_CHARS));
 
         if let Some(ticket) = ticket.as_deref()
             && let Some(existing) = self.cards.iter_mut().find(|c| {
@@ -681,6 +703,9 @@ impl Board {
             }
             if let Some(blocking) = card.blocking {
                 existing.blocking = blocking;
+            }
+            if category.is_some() {
+                existing.category = category;
             }
             existing.updated_at = now;
             return Ok(PostOutcome::Updated(existing.id.clone()));
@@ -702,6 +727,7 @@ impl Board {
             kind,
             priority: card.priority.unwrap_or_default(),
             assignee,
+            category,
             ticket,
             title,
             detail,

@@ -1,16 +1,8 @@
-import {
-  ArrowLeft,
-  Check,
-  ChevronDown,
-  Flag,
-  RotateCcw,
-  Send,
-  TriangleAlert,
-  UserRound,
-} from "lucide-react"
+import { ArrowLeft, Check, RotateCcw, Send, TriangleAlert } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { Textarea } from "@/components/ui/textarea"
+import { BoardCardControls, CategoryFilter } from "./BoardCardControls"
 import { BoardCardSummary } from "./BoardCardSummary"
 import { Button } from "@yaran/ui-kit/button"
 import {
@@ -21,29 +13,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@yaran/ui-kit/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@yaran/ui-kit/dropdown-menu"
 import { InlineCode } from "@yaran/ui-kit/inline-code"
 import { cn } from "@yaran/ui-kit/cn"
 import {
-  PRIORITIES,
-  assignable,
+  UNASSIGNED,
   boardSections,
   defaultQueue,
   isOpen,
   priorityMarker,
+  queueLabel,
   waitingCount,
+  type Queue,
 } from "@/lib/board"
-import {
-  boardApi,
-  type BoardCard,
-  type BoardView,
-  type CardPriority,
-} from "@/lib/boardApi"
+import { boardApi, type BoardCard, type BoardView } from "@/lib/boardApi"
 import { notifyError, notifySuccess, type Notice } from "@/lib/notify"
 import { chip, prose } from "@/lib/prose"
 import { relativeTime } from "@/lib/relativeTime"
@@ -78,7 +60,9 @@ function BoardBody() {
   const [view, setView] = useState<BoardView | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   // `undefined` until the first read picks the default queue; `null` is every card.
-  const [queue, setQueue] = useState<string | null | undefined>(undefined)
+  const [queue, setQueue] = useState<Queue | undefined>(undefined)
+  // The category the list shows alone; `null` is every category.
+  const [category, setCategory] = useState<string | null>(null)
   const [openId, setOpenId] = useState<BoardCard["id"] | null>(null)
 
   const load = useCallback(async () => {
@@ -120,6 +104,7 @@ function BoardBody() {
         key={String(card.id)}
         card={card}
         people={view?.people ?? []}
+        categories={view?.categories ?? []}
         onBack={() => setOpenId(null)}
         onChanged={load}
       />
@@ -131,6 +116,8 @@ function BoardBody() {
       failure={failure}
       queue={queue ?? null}
       onQueue={setQueue}
+      category={category}
+      onCategory={setCategory}
       onOpen={setOpenId}
     />
   )
@@ -141,17 +128,23 @@ function BoardList({
   failure,
   queue,
   onQueue,
+  category,
+  onCategory,
   onOpen,
 }: {
   view: BoardView | null
   failure: string | null
-  queue: string | null
-  onQueue: (queue: string | null) => void
+  queue: Queue
+  onQueue: (queue: Queue) => void
+  category: string | null
+  onCategory: (category: string | null) => void
   onOpen: (id: BoardCard["id"]) => void
 }) {
   const cards = useMemo(() => view?.cards ?? [], [view])
-  const sections = useMemo(() => boardSections(cards, queue), [cards, queue])
-  const queues: (string | null)[] = view && view.people.length > 0 ? [...view.people, null] : []
+  const sections = useMemo(() => boardSections(cards, queue, category), [cards, queue, category])
+  const categories = view?.categories ?? []
+  const queues: Queue[] =
+    view && view.people.length > 0 ? [...view.people, UNASSIGNED, null] : []
   return (
     <>
       <DialogHeader>
@@ -169,30 +162,43 @@ function BoardList({
         </p>
       ) : null}
 
+      <div className="flex flex-wrap items-center gap-2">
       {queues.length > 0 ? (
-        // One button per person's queue, then every card. A plain button row
-        // rather than tabs: the list below is the same list, narrowed.
+        // One button per person's queue, the cards nobody has taken, then every
+        // card. A plain button row rather than tabs: the list below is the same
+        // list, narrowed. The counts are whole queues, whatever the category
+        // filter shows, so a forgotten filter never hides a card waiting on you.
         <div role="group" aria-label="Queue" className="flex flex-wrap gap-2">
           {queues.map((q) => (
             <Button
-              key={q ?? "*all"}
+              key={q === UNASSIGNED ? "*unassigned" : (q ?? "*all")}
               size="sm"
               variant={q === queue ? "default" : "outline"}
               aria-pressed={q === queue}
               className="pointer-coarse:h-10"
               onClick={() => onQueue(q)}
             >
-              {q ?? "All"}
+              {queueLabel(q)}
               <span className="tabular-nums opacity-70">{waitingCount(cards, q)}</span>
             </Button>
           ))}
         </div>
       ) : null}
+      {categories.length > 0 ? (
+        <CategoryFilter categories={categories} category={category} onCategory={onCategory} />
+      ) : null}
+      </div>
 
       <div className="max-h-[60vh] overflow-y-auto pr-2 [scrollbar-gutter:stable]">
         {view !== null && sections.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
-            Nothing waits on you. Cards agents post show up here.
+            {category !== null ? (
+              <>
+                Nothing here is filed under <InlineCode>{category}</InlineCode>.
+              </>
+            ) : queue === UNASSIGNED
+              ? "Every card has someone on it."
+              : "Nothing waits on you. Cards agents post show up here."}
           </p>
         ) : null}
         {sections.map((section) => (
@@ -250,6 +256,9 @@ function CardRow({
           blocking
         </span>
       ) : null}
+      {card.category ? (
+        <span className="max-w-28 shrink-0 truncate text-xs text-muted-foreground">{card.category}</span>
+      ) : null}
       {showAssignee && card.assignee ? (
         <span className="shrink-0 text-xs text-muted-foreground">{card.assignee}</span>
       ) : null}
@@ -263,11 +272,13 @@ function CardRow({
 function CardView({
   card,
   people,
+  categories,
   onBack,
   onChanged,
 }: {
   card: BoardCard
   people: string[]
+  categories: string[]
   onBack: () => void
   onChanged: () => Promise<void>
 }) {
@@ -309,23 +320,6 @@ function CardView({
       return prose`Card ${chip(card.label)} is open again.`
     })
 
-  const setPriority = (priority: CardPriority) =>
-    act(async () => {
-      const { changed } = await boardApi.priority(card.id, priority)
-      return changed
-        ? prose`Card ${chip(card.label)} is now ${priority} priority.`
-        : prose`Card ${chip(card.label)} already was ${priority} priority.`
-    })
-
-  const assign = (person: string | null) =>
-    act(async () => {
-      const { changed } = await boardApi.assign(card.id, person)
-      const queue = person === null ? prose`everybody's queue` : prose`the queue of ${chip(person)}`
-      return changed
-        ? prose`Card ${chip(card.label)} is now in ${queue}.`
-        : prose`Card ${chip(card.label)} already was in ${queue}.`
-    })
-
   return (
     <>
       <DialogHeader>
@@ -354,67 +348,24 @@ function CardView({
               {" "}· for <InlineCode>{card.assignee}</InlineCode>
             </>
           ) : null}
+          {card.category ? (
+            <>
+              {" "}· under <InlineCode>{card.category}</InlineCode>
+            </>
+          ) : null}
           {" "}· {relativeTime(card.created_at)}
           {card.waiting ? " · the agent is waiting on an answer" : ""}
         </DialogDescription>
       </DialogHeader>
 
       {open ? (
-        <div className="flex flex-wrap gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  className="pointer-coarse:h-10"
-                />
-              }
-            >
-              <Flag />
-              Priority: {card.priority ?? "normal"}
-              <ChevronDown className="opacity-60" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              {PRIORITIES.map((p) => (
-                <DropdownMenuItem key={p} onClick={() => void setPriority(p)}>
-                  {(card.priority ?? "normal") === p ? <Check /> : <span className="size-4" />}
-                  {p}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {assignable(card, people) ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    className="pointer-coarse:h-10"
-                  />
-                }
-              >
-                <UserRound />
-                Assign
-                <ChevronDown className="opacity-60" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                {[...people, null].map((person) => (
-                  <DropdownMenuItem
-                    key={person ?? "*anyone"}
-                    onClick={() => void assign(person)}
-                  >
-                    {(card.assignee ?? null) === person ? <Check /> : <span className="size-4" />}
-                    {person ?? "Anyone"}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-        </div>
+        <BoardCardControls
+          card={card}
+          people={people}
+          categories={categories}
+          busy={busy}
+          act={act}
+        />
       ) : null}
 
       <div className="max-h-[50vh] overflow-y-auto pr-2 text-sm [scrollbar-gutter:stable]">

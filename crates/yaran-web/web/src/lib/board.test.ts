@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest"
 
-import { assignable, boardSections, defaultQueue, inQueue, waitingCount } from "./board"
+import {
+  UNASSIGNED,
+  assignable,
+  boardSections,
+  defaultQueue,
+  inCategory,
+  inQueue,
+  queueLabel,
+  sameCategory,
+  waitingCount,
+} from "./board"
 import type { BoardCard } from "./boardApi"
 
 function card(over: Partial<BoardCard>): BoardCard {
@@ -18,11 +28,34 @@ function card(over: Partial<BoardCard>): BoardCard {
 }
 
 describe("board", () => {
-  it("puts an unassigned card in every queue and an assigned one in its person's", () => {
-    expect(inQueue(card({}), "Sam")).toBe(true)
+  it("puts an unassigned card in the Unassigned queue and an assigned one in its person's", () => {
+    expect(inQueue(card({}), "Sam")).toBe(false)
+    expect(inQueue(card({}), UNASSIGNED)).toBe(true)
+    expect(inQueue(card({}), null)).toBe(true)
     expect(inQueue(card({ assignee: "sam " }), "Sam")).toBe(true)
     expect(inQueue(card({ assignee: "Alex" }), "Sam")).toBe(false)
+    expect(inQueue(card({ assignee: "Alex" }), UNASSIGNED)).toBe(false)
     expect(inQueue(card({ assignee: "Alex" }), null)).toBe(true)
+    expect([queueLabel("Sam"), queueLabel(UNASSIGNED), queueLabel(null)]).toEqual([
+      "Sam",
+      "Unassigned",
+      "All",
+    ])
+  })
+
+  it("matches category spellings as core does", () => {
+    expect(sameCategory("Business logic", "business-logic")).toBe(true)
+    expect(sameCategory("Business logic", " BUSINESS_logic ")).toBe(true)
+    expect(sameCategory("Business", "Business logic")).toBe(false)
+  })
+
+  it("filters by category as core does, every card passing with no filter", () => {
+    expect(inCategory(card({ category: "Business logic" }), "business-logic")).toBe(true)
+    expect(inCategory(card({ category: "Finance" }), "Technical")).toBe(false)
+    expect(inCategory(card({}), "Finance")).toBe(false)
+    expect(inCategory(card({}), null)).toBe(true)
+    const cards = [card({ id: 1, category: "Finance" }), card({ id: 2 })]
+    expect(boardSections(cards, null, "finance").flatMap((s) => s.cards.map((c) => c.id))).toEqual([1])
   })
 
   it("opens on me's queue, else the first person's, else every card", () => {
@@ -51,7 +84,9 @@ describe("board", () => {
       card({ id: 3, kind: "task", assignee: "Alex" }),
     ]
     expect(waitingCount(cards, null)).toBe(2)
-    expect(waitingCount(cards, "Sam")).toBe(1)
+    expect(waitingCount(cards, "Sam")).toBe(0)
+    expect(waitingCount(cards, "Alex")).toBe(1)
+    expect(waitingCount(cards, UNASSIGNED)).toBe(1)
   })
 
   it("hands over only open tasks, and only on a board with more than one person", () => {

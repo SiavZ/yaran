@@ -288,6 +288,7 @@ mod tests {
                 &me[..1],
             ),
             people: vec!["Sam".to_string(), "Alex".to_string()],
+            categories: Vec::new(),
             me: Some(me.to_string()),
             sync: SyncMode::Off,
             sync_every: std::time::Duration::from_secs(60),

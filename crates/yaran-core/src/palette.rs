@@ -685,6 +685,20 @@ pub const PALETTE_COMMANDS: &[PaletteCommand] = &[
         // TUI-only for now: the board pane exists only in the terminal UI. The
         // web has no counterpart yet, so there is no app-menu entry to add.
     },
+    PaletteCommand {
+        action: Action::BoardCardCategory,
+        name: "board-card-category",
+        description: "File the selected board card under a category",
+        // Per-card, so no app-menu entry: the web's Tasks for Human dialog has
+        // a Category item in each card's own menu.
+    },
+    PaletteCommand {
+        action: Action::FilterBoardByCategory,
+        name: "filter-board-by-category",
+        description: "Show only the board cards filed under one category",
+        // No app-menu entry: the web's Tasks for Human dialog carries its own
+        // category filter beside the queue buttons.
+    },
     // ── Yaran Cloud ───────────────────────────────────────────────
     // Global and parameter-free, so the web gets a counterpart: the app menu's
     // one "Yaran Cloud…" dialog covers login, rotate, logout and status, and

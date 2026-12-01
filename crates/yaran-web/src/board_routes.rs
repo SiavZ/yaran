@@ -9,6 +9,7 @@
 //! - `POST /api/v1/board/cards/{id}/assign`: hand an open task to a person's
 //!   queue (or to nobody's in particular).
 //! - `POST /api/v1/board/cards/{id}/priority`: change how urgent a card is.
+//! - `POST /api/v1/board/cards/{id}/category`: file a card under a category.
 //! - `POST /api/v1/board/cards/{id}/summary`: ask its agent for an updated TL;DR.
 //!
 //! The board is a file or a folder of notes (`yaran_core::human_board`), so
@@ -39,6 +40,8 @@ use yaran_core::human_board::{
 
 use crate::server::AppState;
 
+#[path = "board_category.rs"]
+mod category;
 #[path = "board_summary.rs"]
 mod summary;
 
@@ -110,6 +113,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/board/cards/{id}/assign", post(assign_card))
         .route("/api/v1/board/cards/{id}/priority", post(set_priority))
         .route(
+            "/api/v1/board/cards/{id}/category",
+            post(category::set_category),
+        )
+        .route(
             "/api/v1/board/cards/{id}/summary",
             post(summary::request_summary),
         )
@@ -136,6 +143,8 @@ struct CardView {
 #[derive(Serialize)]
 struct BoardView {
     people: Vec<String>,
+    /// `[board] categories`; empty accepts any category.
+    categories: Vec<String>,
     me: Option<String>,
     /// Open cards in the board's order, then the recently resolved.
     cards: Vec<CardView>,
@@ -161,6 +170,7 @@ fn board_view(board: &Board, inputs: &BoardInputs) -> BoardView {
         .collect();
     BoardView {
         people: inputs.settings.people.clone(),
+        categories: inputs.settings.categories.clone(),
         me: inputs.settings.me.clone(),
         cards,
         problems: board.problems.clone(),
@@ -247,7 +257,7 @@ async fn change_card(
     .await
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 struct ChangeAnswer {
     /// `false` when the card already was that way.
     changed: bool,

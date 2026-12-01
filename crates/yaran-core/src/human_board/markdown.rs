@@ -11,6 +11,7 @@
 //! priority: high
 //! status: open
 //! assignee: "Sam"
+//! category: "Technical"
 //! title: "Approve the migration"
 //! ticket: "4812"
 //! from: "orchestrator"
@@ -41,9 +42,9 @@ use jiff::tz::TimeZone;
 
 use super::id::CardId;
 use super::{
-    Card, CardKind, CardSummary, MAX_DETAIL_CHARS, MAX_FROM_CHARS, MAX_MESSAGE_CHARS,
-    MAX_NOTE_CHARS, MAX_THREAD_MESSAGES, Message, Priority, clean_line, clean_text,
-    normalize_ticket,
+    Card, CardKind, CardSummary, MAX_CATEGORY_CHARS, MAX_DETAIL_CHARS, MAX_FROM_CHARS,
+    MAX_MESSAGE_CHARS, MAX_NOTE_CHARS, MAX_THREAD_MESSAGES, Message, Priority, clean_line,
+    clean_text, normalize_ticket,
 };
 
 use crate::timefmt::Rfc3339;
@@ -75,6 +76,7 @@ pub fn render(card: &Card) -> String {
     word(&mut out, "priority", card.priority.as_str());
     word(&mut out, "status", status);
     text(&mut out, "assignee", card.assignee.as_deref());
+    text(&mut out, "category", card.category.as_deref());
     text(&mut out, "title", Some(&card.title));
     text(&mut out, "ticket", card.ticket.as_deref());
     text(&mut out, "from", card.from.as_deref());
@@ -287,6 +289,7 @@ pub fn parse(text: &str, file_stem: &str, modified: Timestamp) -> Result<Option<
         kind,
         priority,
         assignee: text_prop("assignee", MAX_FROM_CHARS, clean_line),
+        category: text_prop("category", MAX_CATEGORY_CHARS, clean_line),
         ticket: props
             .get("ticket")
             .and_then(|ticket| normalize_ticket(ticket)),
@@ -692,6 +695,7 @@ mod tests {
             kind: CardKind::Validate,
             priority: Priority::High,
             assignee: Some("Sam".to_string()),
+            category: Some("Business logic".to_string()),
             ticket: Some("4812".to_string()),
             title: "Check the \"signup\" page: it moved".to_string(),
             detail: Some("Line one.\n\n- a list item\n---\nnot a property block".to_string()),

@@ -20,7 +20,10 @@ export interface BoardCard {
   kind: CardKind
   /** Absent for the ordinary queue. */
   priority?: CardPriority
+  /** Absent for the Unassigned queue. */
   assignee?: string
+  /** One of `[board] categories`; absent when the card has none. */
+  category?: string
   ticket?: string
   title: string
   detail?: string
@@ -46,6 +49,8 @@ export interface BoardCard {
 
 export interface BoardView {
   people: string[]
+  /** `[board] categories`; empty accepts any category. */
+  categories: string[]
   me: string | null
   /** Open cards in the board's order, then the recently resolved. */
   cards: BoardCard[]
@@ -81,6 +86,9 @@ export const boardApi = {
     request<{ changed: boolean }>("POST", cardPath(id, "assign"), { person }),
   priority: (id: BoardCard["id"], priority: CardPriority) =>
     request<{ changed: boolean }>("POST", cardPath(id, "priority"), { priority }),
+  /** `category` null files the card under none. */
+  category: (id: BoardCard["id"], category: string | null) =>
+    request<{ changed: boolean }>("POST", cardPath(id, "category"), { category }),
   reply: (id: BoardCard["id"], text: string, done: boolean) =>
     request<{ sent_to: string | null }>("POST", cardPath(id, "reply"), {
       text,

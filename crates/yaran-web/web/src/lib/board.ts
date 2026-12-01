@@ -23,10 +23,35 @@ export function isOpen(card: BoardCard): boolean {
   return card.resolved_at === undefined || card.resolved_at === null
 }
 
-/** Whether `card` is in `queue`: a person's (assigned to them or to nobody), or every card (`null`). */
-export function inQueue(card: BoardCard, queue: string | null): boolean {
-  if (queue === null || card.assignee === undefined) return true
-  return samePerson(card.assignee, queue)
+/** The queue of the cards assigned to nobody yet. A symbol, so no person's name can collide with it. */
+export const UNASSIGNED: unique symbol = Symbol("unassigned")
+
+/** A person's queue, the Unassigned one, or every card (`null`). */
+export type Queue = string | null | typeof UNASSIGNED
+
+/** What a queue button says. */
+export function queueLabel(queue: Queue): string {
+  if (queue === null) return "All"
+  if (queue === UNASSIGNED) return "Unassigned"
+  return queue
+}
+
+/** Whether `card` is in `queue`: a person's holds only the cards assigned to them, as core's `Card::is_in`. */
+export function inQueue(card: BoardCard, queue: Queue): boolean {
+  if (queue === null) return true
+  if (queue === UNASSIGNED) return !card.assignee
+  return card.assignee !== undefined && samePerson(card.assignee, queue)
+}
+
+/** Category spellings match ignoring case, with a dash or underscore standing for a space, as core's `same_category`. */
+export function sameCategory(a: string, b: string): boolean {
+  const key = (s: string) => s.toLowerCase().split(/[\s_-]+/).filter(Boolean).join(" ")
+  return key(a) === key(b)
+}
+
+/** Whether `card` passes the list's category filter; `null` lets every card through. */
+export function inCategory(card: BoardCard, category: string | null): boolean {
+  return category === null || (card.category !== undefined && card.category !== null && sameCategory(card.category, category))
 }
 
 /** The queue the dialog opens on: `me`'s when they are on the board, else the first person's, else every card. */
@@ -40,9 +65,9 @@ export interface BoardSection {
   cards: BoardCard[]
 }
 
-/** The list's groups for `queue`, empty groups left out, Done last. */
-export function boardSections(cards: BoardCard[], queue: string | null): BoardSection[] {
-  const shown = cards.filter((c) => inQueue(c, queue))
+/** The list's groups for `queue` under `category`, empty groups left out, Done last. */
+export function boardSections(cards: BoardCard[], queue: Queue, category: string | null = null): BoardSection[] {
+  const shown = cards.filter((c) => inQueue(c, queue) && inCategory(c, category))
   const sections: BoardSection[] = KIND_ORDER.map((kind) => ({
     heading: HEADINGS[kind],
     cards: shown.filter((c) => isOpen(c) && c.kind === kind),
@@ -52,7 +77,7 @@ export function boardSections(cards: BoardCard[], queue: string | null): BoardSe
 }
 
 /** How many open cards in `queue` wait on a person (news waits on nobody). */
-export function waitingCount(cards: BoardCard[], queue: string | null): number {
+export function waitingCount(cards: BoardCard[], queue: Queue): number {
   return cards.filter((c) => isOpen(c) && c.kind !== "info" && inQueue(c, queue)).length
 }
 

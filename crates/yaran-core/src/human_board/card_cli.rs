@@ -85,6 +85,9 @@ pub(super) fn run_show(
     if let Some(assignee) = &card.assignee {
         facts.push(format!("for {assignee}"));
     }
+    if let Some(category) = &card.category {
+        facts.push(format!("under {category}"));
+    }
     if let Some(from) = &card.from {
         facts.push(format!("from {from}"));
     }
