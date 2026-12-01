@@ -1,5 +1,6 @@
-//! jcode routing: a jcode agent takes Claude Peers, shared workspace or not,
-//! and only the claude-peers server jcode runs for that session receives.
+//! jcode routing: a jcode agent gets AMQ by default and Claude Peers only when
+//! asked, shared workspace or not, and only the claude-peers server jcode runs
+//! for that session receives.
 
 use super::tests::peer;
 use super::*;
@@ -7,10 +8,11 @@ use crate::peer::test_support::session;
 use std::fs;
 use tempfile::tempdir;
 
-/// Observed live: an orchestrator and its jcode workers all run in shared
-/// workspaces, and every message to a worker went to an AMQ inbox jcode never reads.
+/// Observed live (1.12.2026): jcode logged the hub's Claude Peers push to an
+/// idle lane and then dropped it, with no error, while `yaran peer send`
+/// reported success; 50 minutes of dispatches were lost. AMQ keeps the message.
 #[test]
-fn jcode_targets_route_via_claude_peers_even_in_a_shared_workspace() {
+fn jcode_targets_get_amq_by_default_and_claude_peers_only_when_asked() {
     let dir = tempdir().unwrap();
     let mut sender = SenderContext {
         handle: "sender".to_string(),
@@ -21,15 +23,17 @@ fn jcode_targets_route_via_claude_peers_even_in_a_shared_workspace() {
         handle: "target".to_string(),
         session: Some(session("s2", "jcode", "target", dir.path())),
     };
-    assert_eq!(
-        choose_transport(TransportPreference::Auto, &sender, &target).unwrap(),
-        ChosenTransport::ClaudePeers
-    );
-    target.session.as_mut().unwrap().shared_workspace = true;
-    assert_eq!(
-        choose_transport(TransportPreference::Auto, &sender, &target).unwrap(),
-        ChosenTransport::ClaudePeers
-    );
+    for shared in [false, true] {
+        target.session.as_mut().unwrap().shared_workspace = shared;
+        assert_eq!(
+            choose_transport(TransportPreference::Auto, &sender, &target).unwrap(),
+            ChosenTransport::Amq
+        );
+        assert_eq!(
+            choose_transport(TransportPreference::ClaudePeers, &sender, &target).unwrap(),
+            ChosenTransport::ClaudePeers
+        );
+    }
     target.session.as_mut().unwrap().provider = "codex".to_string();
     assert_eq!(
         choose_transport(TransportPreference::Auto, &sender, &target).unwrap(),
@@ -97,7 +101,14 @@ fn a_jcode_target_takes_only_its_marked_registration() {
     let ambiguous = reachable_claude_peer(&target, &[current.clone(), second.clone()], &processes);
     // ...unless one of them names the agent.
     let owns = peer("owns", &wt, named.id(), "2026-11-18T07:00:00Z");
-    let identified = reachable_claude_peer(&target, &[current, second, owns], &processes);
+    let identified = reachable_claude_peer(&target, &[current.clone(), second, owns], &processes);
+    // A jcode sender never signs as its registration: the reply would be pushed
+    // to jcode and dropped, so it gets the `yaran peer send` hint instead.
+    let jcode_sender = SenderContext {
+        handle: "feature".to_string(),
+        session: Some(target.clone()),
+    };
+    let (from_id, message) = claude_peers_sender(&jcode_sender, &[current], "hi", &processes);
     for child in [&mut marked, &mut phantom, &mut named] {
         let _ = child.kill();
         let _ = child.wait();
@@ -107,4 +118,6 @@ fn a_jcode_target_takes_only_its_marked_registration() {
     assert_eq!(unmarked, Err(Unreachable::Unregistered));
     assert_eq!(ambiguous, Err(Unreachable::Ambiguous));
     assert_eq!(identified, Ok("owns".to_string()));
+    assert_eq!(from_id, "feature");
+    assert!(message.contains("yaran peer send feature"));
 }
