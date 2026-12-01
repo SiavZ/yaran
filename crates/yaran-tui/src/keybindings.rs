@@ -1737,6 +1737,13 @@ pub(crate) const BINDING_DEFS: &[BindingDef] = &[
         hint_contexts: &[],
     },
     BindingDef {
+        action: Action::ToggleBoardCategoryView,
+        default_keys: &[],
+        scopes: &[],
+        help: None,
+        hint_contexts: &[],
+    },
+    BindingDef {
         action: Action::CloudLogin,
         default_keys: &[],
         scopes: &[],
@@ -4513,7 +4520,7 @@ mod tests {
     }
 
     /// The TUI palette's command set, sorted, kept by hand.
-    const EXPECTED_PALETTE_COMMANDS: [&str; 104] = [
+    const EXPECTED_PALETTE_COMMANDS: [&str; 105] = [
         "add-project",
         "agent-info",
         "board-card-category",
@@ -4604,6 +4611,7 @@ mod tests {
         "stop-background-server",
         "toggle-agent-auto-reopen",
         "toggle-always-show-tabs",
+        "toggle-board-category-view",
         "toggle-diff-line-numbers",
         "toggle-git-pane",
         "toggle-github-integration",

@@ -114,6 +114,15 @@ all again.
 > while a category is shown, so a forgotten filter never hides a card that is waiting on
 > you.
 
+To read the whole board by subject, switch to the category view: run
+`toggle-board-category-view` from the palette in the terminal UI, or press **By category**
+above the list in the browser. The open cards then sit under a heading per category, in the
+order `categories` lists them, then any other category a card carries, then **No category**;
+each card names its kind where it named its category, and done cards stay under **Done**.
+Run or press it again to group by kind. The terminal UI keeps the choice until you hide the
+board or quit; the browser remembers it on that device, and groups by kind while nothing on the
+board has a category. The view works together with the filter.
+
 ## Replying from a card
 
 An open card's view has a reply box. It grows downward as your reply wraps, up to five rows,

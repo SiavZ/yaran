@@ -134,6 +134,7 @@ impl PaletteCategory {
             | Action::ToggleHumanBoard
             | Action::BoardCardCategory
             | Action::FilterBoardByCategory
+            | Action::ToggleBoardCategoryView
             | Action::FilterAgents
             | Action::FocusAgent
             | Action::ToggleSidebar
