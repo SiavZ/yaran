@@ -94,6 +94,7 @@
 //! ├── auth::socket
 //! ├── background
 //! ├── board_routes
+//! ├── board_routes::category
 //! ├── board_routes::summary
 //! ├── bootstrap_routes
 //! ├── browse_routes

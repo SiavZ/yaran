@@ -132,6 +132,8 @@ impl PaletteCategory {
             | Action::ToggleDiffLineNumbers
             | Action::RemoveGitPane
             | Action::ToggleHumanBoard
+            | Action::BoardCardCategory
+            | Action::FilterBoardByCategory
             | Action::FilterAgents
             | Action::FocusAgent
             | Action::ToggleSidebar

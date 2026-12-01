@@ -30,6 +30,9 @@ pub struct BoardSettings {
     pub store: BoardStore,
     /// The people with a queue, as configured, without blanks or repeats.
     pub people: Vec<String>,
+    /// What a card can be about, as configured, without blanks or repeats.
+    /// Empty accepts any category.
+    pub categories: Vec<String>,
     /// Who runs this yaran: one of `people` (in its configured spelling), or
     /// any name when `people` is empty. `None` when unset.
     pub me: Option<String>,
@@ -118,6 +121,7 @@ impl BoardSettings {
         Self {
             store,
             people,
+            categories: super::category::resolve(&config.categories),
             me,
             sync,
             sync_every,

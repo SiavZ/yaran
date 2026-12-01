@@ -214,6 +214,23 @@ async fn a_task_is_handed_to_a_queue_and_its_priority_changed() {
     assert_eq!(board.card(&task).unwrap().priority, Priority::High);
     let (status, _) = json(&app, request("POST", &priority, r#"{"priority":"meh"}"#)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, view) = json(&app, request("GET", "/api/v1/board", "")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(view["categories"][0], "Technical", "the defaults: {view}");
+    let category = format!("/api/v1/board/cards/{news}/category");
+    let (status, body) = json(
+        &app,
+        request("POST", &category, r#"{"category":"finance"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["changed"], true);
+    let board = BoardStore::new(tmp.path()).load().unwrap();
+    assert_eq!(
+        board.card(&news).unwrap().category.as_deref(),
+        Some("Finance")
+    );
 }
 
 #[tokio::test]

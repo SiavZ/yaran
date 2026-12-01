@@ -43,6 +43,7 @@ use yaran_core::ids::TabIdRef;
 use yaran_core::statusline::StatusTone;
 
 use super::components::FocusStep;
+use super::human_board_picker::{filed_words, moved_words, queue_words, refiled_words};
 use super::text_input::TextInput;
 use super::{App, FocusPane, InputTarget, PromptState, RightSection};
 use crate::logger;
@@ -69,6 +70,8 @@ pub(crate) const DONE_HEADING: &str = "Done";
 pub(crate) enum RightTab {
     /// A queue: one person's (`Some`), or every card (`None`).
     Queue(Option<String>),
+    /// The cards assigned to nobody yet.
+    Unassigned,
     /// The column as it is without the board: Changes, staged, commit.
     Changes,
 }
@@ -79,6 +82,7 @@ impl RightTab {
         match self {
             RightTab::Queue(Some(person)) => Some(Audience::Person(person)),
             RightTab::Queue(None) => Some(Audience::Everyone),
+            RightTab::Unassigned => Some(Audience::Unassigned),
             RightTab::Changes => None,
         }
     }
@@ -90,19 +94,24 @@ impl RightTab {
             RightTab::Queue(Some(person)) => person.clone(),
             RightTab::Queue(None) if !people.is_empty() => "All".to_string(),
             RightTab::Queue(None) => "Board".to_string(),
+            RightTab::Unassigned => "Unassigned".to_string(),
             RightTab::Changes => "Changes".to_string(),
         }
     }
 }
 
-/// The right column's tabs, in strip order: each person's queue, every card,
-/// then Changes.
+/// The right column's tabs, in strip order: each person's queue, the cards
+/// nobody has taken (only beside people's queues: on a board without people
+/// the one queue already holds them), every card, then Changes.
 pub(crate) fn right_tabs(settings: &BoardSettings) -> Vec<RightTab> {
     let mut tabs: Vec<RightTab> = settings
         .people
         .iter()
         .map(|person| RightTab::Queue(Some(person.clone())))
         .collect();
+    if settings.has_people() {
+        tabs.push(RightTab::Unassigned);
+    }
     tabs.push(RightTab::Queue(None));
     tabs.push(RightTab::Changes);
     tabs
@@ -138,9 +147,23 @@ pub(crate) enum BoardRow {
 /// The cards `view` shows as rows, and the selectable card ids in the same
 /// order. Open cards come grouped by kind in the board's column order; the
 /// most recently resolved follow under "Done".
-pub(crate) fn board_rows(board: &Board, view: &Audience<'_>) -> (Vec<BoardRow>, Vec<CardId>) {
-    let open = board.open_cards_in(view);
-    let done = board.recently_resolved_in(view, RECENT_DONE);
+/// With `category`, only the cards filed under it.
+pub(crate) fn board_rows(
+    board: &Board,
+    view: &Audience<'_>,
+    category: Option<&str>,
+) -> (Vec<BoardRow>, Vec<CardId>) {
+    let filed = |card: &&Card| passes(category, card);
+    let open: Vec<&Card> = board
+        .open_cards_in(view)
+        .into_iter()
+        .filter(filed)
+        .collect();
+    let done: Vec<&Card> = board
+        .recently_resolved_in(view, RECENT_DONE)
+        .into_iter()
+        .filter(filed)
+        .collect();
     let mut rows = Vec::new();
     let mut slots = Vec::new();
     for kind in CardKind::ALL {
@@ -176,6 +199,13 @@ pub(crate) fn board_rows(board: &Board, view: &Audience<'_>) -> (Vec<BoardRow>, 
     (rows, slots)
 }
 
+/// Whether the category filter `category` lets `card` through.
+pub(crate) fn passes(category: Option<&str>, card: &Card) -> bool {
+    category.is_none_or(|wanted| {
+        yaran_core::human_board::category::category_matches(card.category.as_deref(), Some(wanted))
+    })
+}
+
 /// What a mark-done or reopen worker was asked to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum BoardJob {
@@ -203,13 +233,19 @@ pub(crate) enum BoardJob {
         /// The person it is for, when it went through the board.
         for_person: Option<String>,
     },
-    /// Put the card in another person's queue.
+    /// Put the card in another person's queue, or (`None`) the Unassigned one.
     Assign {
         id: CardId,
         label: String,
-        person: String,
+        person: Option<String>,
         /// Who assigned it: this machine's person.
         by: Option<String>,
+    },
+    /// File the card under a category, or (`None`) under none.
+    Category {
+        id: CardId,
+        label: String,
+        category: Option<String>,
     },
     /// Close the news cards posted before `cutoff` (`[board] news_close_hours`).
     CloseStaleNews {
@@ -420,6 +456,9 @@ pub(crate) struct HumanBoardState {
     pub(crate) board: Option<Result<Board, String>>,
     /// The selected card's id.
     pub(crate) selected: Option<CardId>,
+    /// The category the pane shows alone (filter-board-by-category), or
+    /// `None` for every category. View state of this terminal UI only.
+    pub(crate) category: Option<String>,
     /// The open card ids already seen, so only genuinely new cards are
     /// announced. `None` until the first snapshot: the cards already on the
     /// board at startup are not news.
@@ -458,8 +497,7 @@ impl HumanBoardState {
 
     /// The selectable card ids, in row order.
     pub(crate) fn slots(&self) -> Vec<CardId> {
-        self.readable()
-            .map_or_default(|board| board_rows(board, &self.view()).1)
+        self.readable().map_or_default(|board| self.rows(board).1)
     }
 
     /// The selected card's position among the selectable cards.
@@ -470,17 +508,19 @@ impl HumanBoardState {
     /// The selected card's position among `board`'s selectable cards.
     pub(crate) fn selected_slot_in(&self, board: &Board) -> Option<usize> {
         let id = self.selected.as_ref()?;
-        board_rows(board, &self.view())
-            .1
-            .iter()
-            .position(|slot| slot == id)
+        self.rows(board).1.iter().position(|slot| slot == id)
+    }
+
+    /// The rows the pane shows of `board`: its queue, under its category.
+    pub(crate) fn rows(&self, board: &Board) -> (Vec<BoardRow>, Vec<CardId>) {
+        board_rows(board, &self.view(), self.category.as_deref())
     }
 
     /// The selected card.
     pub(crate) fn selected_card(&self) -> Option<&Card> {
         let id = self.selected.as_ref()?;
         let card = self.readable()?.card(id)?;
-        card.is_in(&self.view()).then_some(card)
+        (card.is_in(&self.view()) && passes(self.category.as_deref(), card)).then_some(card)
     }
 
     /// Keep the selection on a card that is still in view. A card that left
@@ -501,6 +541,13 @@ impl HumanBoardState {
     /// new tab's queue and otherwise starting at its first card.
     pub(crate) fn set_tab(&mut self, tab: RightTab) {
         self.tab = Some(tab);
+        self.reconcile_selection(None);
+    }
+
+    /// Show only the cards filed under `category` (`None` shows every one),
+    /// keeping the selection the way switching tabs does.
+    pub(crate) fn set_category(&mut self, category: Option<String>) {
+        self.category = category;
         self.reconcile_selection(None);
     }
 
@@ -622,7 +669,10 @@ pub(crate) fn run_board_job(store: &BoardStore, job: &BoardJob) -> Result<bool, 
                 Ok(was_open && board.card(id).is_some_and(|card| !card.is_open()))
             }
             BoardJob::Assign { id, person, by, .. } => {
-                board.assign(id, Some(person), by.as_deref(), now)
+                board.assign(id, person.as_deref(), by.as_deref(), now)
+            }
+            BoardJob::Category { id, category, .. } => {
+                board.set_category(id, category.as_deref(), now)
             }
             BoardJob::CloseStaleNews { cutoff, .. } => Ok(!board
                 .close_stale_news(*cutoff, NEWS_CLOSED_BY, now)
@@ -1220,92 +1270,6 @@ impl App {
         self.dispatch_board_job(job);
     }
 
-    /// The card dialog's Assign: open the picker of people over the dialog.
-    /// Leaving the picker without a choice brings the dialog back as it was.
-    pub(crate) fn assign_board_card_from_dialog(&mut self) {
-        let PromptState::HumanBoardCard { card, .. } = &self.prompt else {
-            return;
-        };
-        if !self.board_card_assignable(card) {
-            self.set_info(
-                "Only an open task can be handed to someone else's queue; news, validations and \
-                 confirmations stay with whoever they were posted for.",
-            );
-            return;
-        }
-        let card = card.clone();
-        let people = self
-            .human_board
-            .settings
-            .as_ref()
-            .map_or_default(|settings| settings.people.clone());
-        let same = yaran_core::human_board::same_person;
-        // Start on the first person whose queue the card is not in.
-        let selected = people
-            .iter()
-            .position(|person| {
-                card.assignee
-                    .as_deref()
-                    .is_none_or(|now| !same(person, now))
-            })
-            .unwrap_or(0);
-        let back = std::mem::replace(&mut self.prompt, PromptState::None);
-        self.prompt = PromptState::AssignBoardCard(super::AssignBoardCardPrompt {
-            card,
-            people,
-            selected,
-            back: Box::new(back),
-        });
-        self.mark_frame_dirty();
-    }
-
-    /// The picker's choice: put the card in that person's queue.
-    pub(crate) fn pick_board_card_assignee(&mut self) {
-        let PromptState::AssignBoardCard(picker) = &self.prompt else {
-            return;
-        };
-        let Some(person) = picker.people.get(picker.selected).cloned() else {
-            return;
-        };
-        if picker
-            .card
-            .assignee
-            .as_deref()
-            .is_some_and(|now| yaran_core::human_board::same_person(now, &person))
-        {
-            self.set_info(format!(
-                "Card {} is already in {person}'s queue; pick someone else, or leave the picker \
-                 to keep it there.",
-                picker.card.label()
-            ));
-            return;
-        }
-        let job = BoardJob::Assign {
-            id: picker.card.id.clone(),
-            label: picker.card.label(),
-            person,
-            by: self
-                .human_board
-                .settings
-                .as_ref()
-                .and_then(|settings| settings.me.clone()),
-        };
-        if self.dispatch_board_job(job) {
-            self.prompt = PromptState::None;
-        }
-    }
-
-    /// Leave the picker without a choice: the card dialog comes back.
-    pub(crate) fn leave_board_assign_picker(&mut self) {
-        let prompt = std::mem::replace(&mut self.prompt, PromptState::None);
-        if let PromptState::AssignBoardCard(picker) = prompt {
-            self.prompt = *picker.back;
-        } else {
-            self.prompt = prompt;
-        }
-        self.mark_frame_dirty();
-    }
-
     /// The focus stops the open card dialog has.
     pub(crate) fn board_card_stops(&self) -> CardStops {
         let PromptState::HumanBoardCard { card, reply, .. } = &self.prompt else {
@@ -1603,9 +1567,16 @@ impl App {
                 Some(person) => format!("Adding your reply for {person} to card {label}\u{2026}"),
                 None => format!("Adding your reply to card {label}\u{2026}"),
             },
-            BoardJob::Assign { label, person, .. } => {
-                format!("Assigning card {label} to {person}\u{2026}")
-            }
+            BoardJob::Assign { label, person, .. } => match person {
+                Some(person) => format!("Assigning card {label} to {person}\u{2026}"),
+                None => format!("Moving card {label} to the Unassigned queue\u{2026}"),
+            },
+            BoardJob::Category {
+                label, category, ..
+            } => match category {
+                Some(category) => format!("Filing card {label} under {category}\u{2026}"),
+                None => format!("Taking card {label}'s category away\u{2026}"),
+            },
             BoardJob::MarkRelayed { label, to, .. } => {
                 format!("Passed the replies on card {label} to {to}; recording it\u{2026}")
             }
@@ -1787,15 +1758,36 @@ impl App {
             (BoardJob::Reply { label, .. }, Err(err)) => {
                 self.set_error(format!("Could not add your reply to card {label}: {err}"));
             }
-            (BoardJob::Assign { label, person, .. }, Ok(true)) => self.set_info(format!(
-                "Card {label} is now in {person}'s queue; it shows on their tab and reaches \
-                 them with the board."
-            )),
+            (BoardJob::Assign { label, person, .. }, Ok(true)) => {
+                self.set_info(moved_words(label, person.as_deref()));
+            }
             (BoardJob::Assign { label, person, .. }, Ok(false)) => self.set_info(format!(
-                "Card {label} was already in {person}'s queue; nothing changed."
+                "Card {label} was already in {}; nothing changed.",
+                queue_words(person.as_deref())
             )),
-            (BoardJob::Assign { label, person, .. }, Err(err)) => {
-                self.set_error(format!("Could not assign card {label} to {person}: {err}"));
+            (BoardJob::Assign { label, person, .. }, Err(err)) => self.set_error(format!(
+                "Could not move card {label} to {}: {err}",
+                queue_words(person.as_deref())
+            )),
+            (
+                BoardJob::Category {
+                    label, category, ..
+                },
+                Ok(true),
+            ) => self.set_info(refiled_words(label, category.as_deref())),
+            (
+                BoardJob::Category {
+                    label, category, ..
+                },
+                Ok(false),
+            ) => self.set_info(format!(
+                "Card {label} was already {}; nothing changed.",
+                filed_words(category.as_deref())
+            )),
+            (BoardJob::Category { label, .. }, Err(err)) => {
+                self.set_error(format!(
+                    "Could not change the category of card {label}: {err}"
+                ));
             }
             (BoardJob::CloseStaleNews { hours, .. }, Ok(true)) => self.set_info(format!(
                 "Closed the news cards older than {hours}h that nobody had marked done; they are \
@@ -1847,4 +1839,4 @@ impl App {
 
 #[cfg(test)]
 #[path = "human_board_tests.rs"]
-mod tests;
+pub(crate) mod tests;

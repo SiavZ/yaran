@@ -14,7 +14,7 @@ use jiff::Timestamp;
 
 use super::{
     Audience, Blocking, Board, BoardSettings, BoardStore, Card, CardId, CardKind, NewCard,
-    PostOutcome, Priority, compact_age,
+    PostOutcome, Priority, category, compact_age,
 };
 use crate::config::YaranPaths;
 
@@ -28,18 +28,22 @@ yaran board - cards for the people running yaran
 Agents post a card when something needs a person or should not be missed.
 The terminal UI shows the open cards (the \"Tasks for Human\" pane) until
 they are marked done there or resolved here. A board with [board] people has
-a queue per person: a card is for one of them (--for), or for anyone.
+a queue per person: a card is for one of them (--for), or for anyone, which
+puts it in the Unassigned queue until someone takes it. A card can also be
+filed under one of [board] categories (--category) saying what it is about.
 
 Subcommands:
-  yaran board post --kind <kind> [--for <person>] [--priority <level>] [--ticket <id>]
-                   [--blocking] [--detail <text>|-] [--from <who>] <title...>
+  yaran board post --kind <kind> [--for <person>] [--category <name>]
+                   [--priority <level>] [--ticket <id>] [--blocking]
+                   [--detail <text>|-] [--from <who>] <title...>
                        Put a card on the board and print its id. An open card
                        is unique per ticket, kind and person: posting again
                        with the same --ticket, --kind and --for updates it in
                        place (its priority too, when --priority is given).
                        --for defaults to [board] me; \"anyone\" is nobody in
-                       particular. --blocking says you cannot carry on until a
-                       person answers: the board marks the queue until one
+                       particular. --category files it under one of [board]
+                       categories. --blocking says you cannot carry on until
+                       a person answers: the board marks the queue until one
                        does. --detail - reads the detail from standard input.
                        Keep the title to one line: a title over 300 characters
                        keeps its first sentence, and the whole of it opens the
@@ -59,7 +63,10 @@ Subcommands:
   yaran board blocking <id> <yes|no>
                        Say whether a card holds you up.
   yaran board assign <id> <person|anyone>
-                       Move a card to another person's queue.
+                       Move a card to another person's queue, or with anyone
+                       to the Unassigned queue.
+  yaran board category <id> <category|none>
+                       File a card under a category, or under none.
   yaran board priority <id> <level>
                        Change a card's priority.
   yaran board resolve <id>... [--note <text>]
@@ -67,9 +74,12 @@ Subcommands:
                        Take cards off the board. They stay in its history.
   yaran board reopen <id>
                        Put a resolved card back on the board.
-  yaran board list [--all] [--for <person>|--mine] [--json]
+  yaran board list [--all] [--for <person>|--mine|--unassigned]
+                   [--category <name>] [--json]
                        Show the open cards; --all adds the resolved history,
-                       --for narrows to one person's queue.
+                       --for narrows to one person's queue, --unassigned (or
+                       --for anyone) to the cards nobody has taken, and
+                       --category to one category (none: uncategorized).
   yaran board sync     Sync a shared board folder through its git repository
                        now ([board] sync = \"git\" does it in the background
                        while the terminal UI runs).
@@ -166,6 +176,7 @@ pub fn run_with(
         "resolve" | "done" => run_resolve(rest, store, out),
         "reply" | "answer" => run_reply(rest, settings, stdin, out),
         "show" | "view" => card::run_show(rest, settings, out),
+        "category" => category::run(rest, settings, out),
         "summarize" => card::run_summarize(rest, settings, stdin, out),
         "blocking" => {
             let [id, value] = rest else {
@@ -228,7 +239,7 @@ pub fn run_with(
                 Ok((id, changed))
             })?;
             let queue = assignee.map_or_else(
-                || "everybody's queue".to_string(),
+                || "the Unassigned queue".to_string(),
                 |person| format!("{person}'s queue"),
             );
             if changed {
@@ -342,6 +353,7 @@ fn parse_post(
             "--for" | "--assignee" => {
                 assignee = Some(settings.person(value_of(arg, &mut iter)?)?);
             }
+            "--category" | "-c" => card.category = settings.category(value_of(arg, &mut iter)?)?,
             "--ticket" | "-t" => card.ticket = Some(value_of(arg, &mut iter)?.clone()),
             "--priority" | "-p" => card.priority = Some(parse_priority(value_of(arg, &mut iter)?)?),
             "--detail" | "-d" => {
@@ -549,22 +561,47 @@ fn run_resolve(args: &[String], store: &BoardStore, out: &mut dyn std::io::Write
     }
 }
 
+/// What `yaran board list` says when no card matches its filters.
+fn nothing_listed(queue: Option<&Option<String>>, wanted: Option<&Option<String>>) -> String {
+    if queue.is_none() && wanted.is_none() {
+        return "the board is empty".to_string();
+    }
+    let (nothing, whose) = match queue {
+        Some(None) => ("nothing unassigned", String::new()),
+        Some(Some(person)) => ("nothing", format!(" for {person}")),
+        None => ("nothing", String::new()),
+    };
+    let under = match wanted {
+        Some(Some(category)) => format!(" under {category}"),
+        Some(None) => " without a category".to_string(),
+        None => String::new(),
+    };
+    format!("{nothing} on the board{whose}{under}")
+}
+
 fn run_list(args: &[String], settings: &BoardSettings, out: &mut dyn std::io::Write) -> Result<()> {
     let mut all = false;
     let mut json = false;
-    let mut person: Option<String> = None;
+    // `None` is every queue; `Some(None)` the Unassigned one.
+    let mut queue: Option<Option<String>> = None;
+    // `Some(None)` is the cards with no category.
+    let mut wanted: Option<Option<String>> = None;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--all" | "-a" => all = true,
             "--json" => json = true,
             "--for" | "--assignee" => {
-                person = settings.person(value_of(arg, &mut iter)?)?;
+                queue = Some(settings.person(value_of(arg, &mut iter)?)?);
             }
+            "--unassigned" => queue = Some(None),
             "--mine" => {
-                person = Some(settings.me.clone().ok_or_else(|| {
+                queue = Some(Some(settings.me.clone().ok_or_else(|| {
                     anyhow::anyhow!("--mine needs [board] me: who runs this yaran")
-                })?);
+                })?));
+            }
+            "--category" | "-c" => {
+                wanted = Some(settings.category(value_of(arg, &mut iter)?)?);
             }
             "-h" | "--help" => {
                 writeln!(out, "{BOARD_HELP}")?;
@@ -574,13 +611,18 @@ fn run_list(args: &[String], settings: &BoardSettings, out: &mut dyn std::io::Wr
         }
     }
     let board = settings.store.load()?;
-    let view = match person.as_deref() {
-        Some(person) => Audience::Person(person),
+    let view = match &queue {
         None => Audience::Everyone,
+        Some(None) => Audience::Unassigned,
+        Some(Some(person)) => Audience::Person(person),
     };
     let mut cards: Vec<&Card> = board.open_cards_in(&view);
     if all {
         cards.extend(board.recently_resolved_in(&view, usize::MAX));
+    }
+    if let Some(wanted) = &wanted {
+        cards
+            .retain(|card| category::category_matches(card.category.as_deref(), wanted.as_deref()));
     }
     if json {
         serde_json::to_writer_pretty(&mut *out, &cards)?;
@@ -591,10 +633,7 @@ fn run_list(args: &[String], settings: &BoardSettings, out: &mut dyn std::io::Wr
         writeln!(out, "note: {problem}")?;
     }
     if cards.is_empty() {
-        match person {
-            Some(person) => writeln!(out, "nothing on the board for {person}")?,
-            None => writeln!(out, "the board is empty")?,
-        }
+        writeln!(out, "{}", nothing_listed(queue.as_ref(), wanted.as_ref()))?;
         return Ok(());
     }
     let now = Timestamp::now();
@@ -611,13 +650,17 @@ fn run_list(args: &[String], settings: &BoardSettings, out: &mut dyn std::io::Wr
             .assignee
             .as_deref()
             .map_or_default(|person| format!("  for {person}"));
+        let under = card
+            .category
+            .as_deref()
+            .map_or_default(|category| format!("  under {category}"));
         let from = card
             .from
             .as_deref()
             .map_or_default(|from| format!("  from {from}"));
         writeln!(
             out,
-            "{:<14} {:<22} {:>4}  {}{whose}{from}",
+            "{:<14} {:<22} {:>4}  {}{whose}{under}{from}",
             card.label(),
             state,
             compact_age(card.updated_at, now),
@@ -755,6 +798,7 @@ mod tests {
         BoardSettings {
             store: store.clone(),
             people: Vec::new(),
+            categories: Vec::new(),
             me: None,
             sync: super::super::sync::SyncMode::Off,
             sync_every: std::time::Duration::from_secs(60),
@@ -1036,6 +1080,7 @@ mod tests {
         BoardSettings {
             store: BoardStore::folder(&home.join("vault/Board"), home, "S"),
             people: vec!["Sam".to_string(), "Alex".to_string()],
+            categories: vec!["Finance".to_string()],
             me: Some("Sam".to_string()),
             sync: super::super::sync::SyncMode::Off,
             sync_every: std::time::Duration::from_secs(60),
@@ -1099,17 +1144,41 @@ mod tests {
         .unwrap();
         run_as(
             &team,
-            &["post", "-k", "info", "--for", "anyone", "for all"],
+            &[
+                "post", "-k", "info", "--for", "anyone", "-c", "finance", "for all",
+            ],
             "",
         )
         .unwrap();
 
         let mine = run_as(&team, &["list", "--mine"], "").unwrap();
+        assert!(mine.contains("for sam"), "{mine}");
         assert!(
-            mine.contains("for sam") && mine.contains("for all"),
-            "{mine}"
+            !mine.contains("for alex") && !mine.contains("for all"),
+            "an unassigned card waits in the Unassigned queue, not in Sam's: {mine}"
         );
-        assert!(!mine.contains("for alex"), "{mine}");
+        for words in [&["list", "--unassigned"][..], &["list", "--for", "anyone"]] {
+            let unassigned = run_as(&team, words, "").unwrap();
+            assert!(
+                unassigned.contains("for all") && unassigned.contains("under Finance"),
+                "{unassigned}"
+            );
+            assert!(!unassigned.contains("for sam"), "{unassigned}");
+        }
+        let finance = run_as(&team, &["list", "--category", "Finance"], "").unwrap();
+        assert!(
+            finance.contains("for all") && !finance.contains("for sam"),
+            "{finance}"
+        );
+        assert_eq!(
+            run_as(&team, &["list", "--mine", "-c", "finance"], "").unwrap(),
+            "nothing on the board for Sam under Finance\n"
+        );
+        let uncategorized = run_as(&team, &["list", "-c", "none"], "").unwrap();
+        assert!(
+            uncategorized.contains("for sam") && !uncategorized.contains("for all"),
+            "{uncategorized}"
+        );
         let alex = run_as(&team, &["list", "--for", "ALEX"], "").unwrap();
         assert!(
             alex.contains("for alex") && !alex.contains("for sam"),
@@ -1127,7 +1196,11 @@ mod tests {
         );
         assert_eq!(
             run_as(&team, &["assign", "s-1", "anyone"], "").unwrap(),
-            "#S-1 is now in everybody's queue\n"
+            "#S-1 is now in the Unassigned queue\n"
+        );
+        assert_eq!(
+            run_as(&team, &["list", "--mine"], "").unwrap(),
+            "nothing on the board for Sam\n"
         );
         let json = run_as(&team, &["list", "--json"], "").unwrap();
         assert!(json.contains("\"id\": \"S-2\""), "{json}");

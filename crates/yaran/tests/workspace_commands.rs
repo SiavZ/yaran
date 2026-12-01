@@ -121,7 +121,8 @@ fn projects_agents_tabs_worktrees_and_terminals_through_a_running_yaran() {
 
     std::fs::write(
         root.join("config.toml"),
-        "[providers.claude]\ncommand = \"cat\"\nargs = []\n\n[server]\ntailscale = \"no\"\n",
+        "[providers.claude]\ncommand = \"cat\"\nargs = []\n\n[server]\ntailscale = \"no\"\n\n\
+         [limits]\ndisk_high_water_pct = 0\n",
     )
     .unwrap();
     let port = serve(&root);

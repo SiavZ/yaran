@@ -505,7 +505,13 @@ mod tests {
             &tmp.path().join("clone"),
             Duration::from_secs(30),
             &CloneProcesses::default(),
-            &[("GIT_SSH_COMMAND", &ssh)],
+            // Empty names no askpass, so one this test runs under (an editor's
+            // terminal sets GIT_ASKPASS) is not inherited.
+            &[
+                ("GIT_SSH_COMMAND", &ssh),
+                ("GIT_ASKPASS", ""),
+                ("SSH_ASKPASS", ""),
+            ],
         );
 
         assert!(
@@ -525,6 +531,11 @@ mod tests {
         use std::io::Write as _;
 
         let mut command = no_prompt_git_command(env);
+        // An inherited GIT_ASKPASS (an editor's terminal sets one) outranks
+        // `core.askPass`, so only the one the test names may be seen.
+        if !env.iter().any(|(key, _)| *key == "GIT_ASKPASS") {
+            command.env_remove("GIT_ASKPASS");
+        }
         command
             .args(["-c", "credential.helper="])
             .args(config)

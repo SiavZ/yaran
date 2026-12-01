@@ -2663,8 +2663,15 @@ mod identity_tests {
         let _listener = std::os::unix::net::UnixListener::bind(&live).unwrap();
         assert!(socket_answers(&live), "a listening daemon");
 
+        // Bound but never listened on: a dropped listener's fd can live on in a
+        // child another test is forking at that moment, which still answers.
         let stale = dir.path().join("stale.sock");
-        drop(std::os::unix::net::UnixListener::bind(&stale).unwrap());
+        let unlistened =
+            socket2::Socket::new(socket2::Domain::UNIX, socket2::Type::STREAM, None).unwrap();
+        unlistened
+            .bind(&socket2::SockAddr::unix(&stale).unwrap())
+            .unwrap();
+        drop(unlistened);
         assert!(stale.exists(), "the file outlives its listener");
         assert!(!socket_answers(&stale), "a leftover socket file");
 

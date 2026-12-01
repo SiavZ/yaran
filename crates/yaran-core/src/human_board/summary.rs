@@ -21,6 +21,9 @@ pub struct CardSummary {
 
 impl Card {
     /// Identify the content, excluding delivery bookkeeping and the summary itself.
+    /// The category is left out too: it files the card rather than saying anything
+    /// new, and adding it would have marked every TL;DR written before it existed
+    /// as needing an update.
     pub fn summary_revision(&self) -> String {
         let messages: Vec<_> = self
             .thread
@@ -141,8 +144,11 @@ mod tests {
         assert!(note.summary_current());
         assert_eq!(note.summary, card.summary);
 
-        // Relay acknowledgments are not new information for a person.
+        // Relay acknowledgments are not new information for a person, and
+        // filing the card under a category is not either.
         board.mark_card_relayed(&id, now).unwrap();
+        assert!(board.card(&id).unwrap().summary_current());
+        board.set_category(&id, Some("Finance"), now).unwrap();
         assert!(board.card(&id).unwrap().summary_current());
         board
             .reply(

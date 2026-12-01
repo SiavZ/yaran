@@ -421,7 +421,7 @@ enum PromptMouseTarget {
     /// A row of the orphan worktree cleaner.
     OrphanWorktreeItem(usize),
     /// A person in the human board's Assign picker.
-    AssignBoardCardItem(usize),
+    BoardPickerItem(usize),
     /// A row of the Pull requests modal, by its place in the drawn list.
     PullRequestItem(usize),
     RuntimeKillInput,
@@ -721,7 +721,7 @@ impl ButtonPressedTarget {
             | PromptMouseTarget::SetCloudModeItem(_)
             | PromptMouseTarget::WatchRuleItem(_)
             | PromptMouseTarget::OrphanWorktreeItem(_)
-            | PromptMouseTarget::AssignBoardCardItem(_)
+            | PromptMouseTarget::BoardPickerItem(_)
             | PromptMouseTarget::PullRequestItem(_)
             | PromptMouseTarget::RuntimeKillInput
             | PromptMouseTarget::RuntimeKillItem(_)
@@ -2439,7 +2439,7 @@ impl App {
             | PromptState::ChangeProjectDefaultProvider(_)
             | PromptState::SetTailscaleMode(_)
             | PromptState::SetCloudMode(_)
-            | PromptState::AssignBoardCard(_)
+            | PromptState::BoardPicker(_)
             | PromptState::WatchRules(_)
             | PromptState::PullRequests(_)
             | PromptState::ProjectActions(_)
@@ -5329,19 +5329,19 @@ impl App {
         Some(false)
     }
 
-    fn handle_assign_board_card_prompt_key(&mut self, key: KeyEvent) -> Option<bool> {
-        let PromptState::AssignBoardCard(picker) = &mut self.prompt else {
+    fn handle_board_picker_prompt_key(&mut self, key: KeyEvent) -> Option<bool> {
+        let PromptState::BoardPicker(picker) = &mut self.prompt else {
             return None;
         };
         let palette_action = self.bindings.lookup(&key, BindingScope::Palette);
         let dialog_action = self.bindings.lookup(&key, BindingScope::Dialog);
         match palette_action.or(dialog_action) {
-            Some(Action::CloseOverlay) => self.leave_board_assign_picker(),
-            Some(Action::MoveDown) if picker.selected + 1 < picker.people.len() => {
+            Some(Action::CloseOverlay) => self.leave_board_picker(),
+            Some(Action::MoveDown) if picker.selected + 1 < picker.choices.len() => {
                 picker.selected += 1;
             }
             Some(Action::MoveUp) if picker.selected > 0 => picker.selected -= 1,
-            Some(Action::Confirm) => self.pick_board_card_assignee(),
+            Some(Action::Confirm) => self.pick_from_board_picker(),
             _ => {}
         }
         Some(false)
@@ -6902,7 +6902,7 @@ impl App {
         if let Some(exit) = self.handle_set_cloud_mode_prompt_key(key) {
             return Ok(Some(exit));
         }
-        if let Some(exit) = self.handle_assign_board_card_prompt_key(key) {
+        if let Some(exit) = self.handle_board_picker_prompt_key(key) {
             return Ok(Some(exit));
         }
         if let Some(exit) = self.handle_pull_requests_prompt_key(key) {
@@ -8106,12 +8106,12 @@ impl App {
                 offset,
             } => Self::overlay_row_at(list, offset, items, column, row)
                 .map(PromptMouseTarget::SetCloudModeItem),
-            OverlayMouseLayout::AssignBoardCard {
+            OverlayMouseLayout::BoardPicker {
                 list,
                 items,
                 offset,
             } => Self::overlay_row_at(list, offset, items, column, row)
-                .map(PromptMouseTarget::AssignBoardCardItem),
+                .map(PromptMouseTarget::BoardPickerItem),
             OverlayMouseLayout::PullRequests {
                 list,
                 items,
@@ -11320,15 +11320,15 @@ impl App {
         }
     }
 
-    fn click_board_assign_item(&mut self, index: usize) {
+    fn click_board_picker_item(&mut self, index: usize) {
         let double_click = self.register_mouse_click(MouseClickTarget::CommandPalette, Some(index));
-        if let PromptState::AssignBoardCard(picker) = &mut self.prompt
-            && index < picker.people.len()
+        if let PromptState::BoardPicker(picker) = &mut self.prompt
+            && index < picker.choices.len()
         {
             picker.selected = index;
         }
         if double_click {
-            self.pick_board_card_assignee();
+            self.pick_from_board_picker();
         }
     }
 
@@ -11519,8 +11519,8 @@ impl App {
                     };
                 self.click_cloud_mode_item(index, clicks);
             }
-            PromptMouseTarget::AssignBoardCardItem(index) => {
-                self.click_board_assign_item(index);
+            PromptMouseTarget::BoardPickerItem(index) => {
+                self.click_board_picker_item(index);
             }
             PromptMouseTarget::OrphanWorktreeItem(index) => {
                 // A click selects a worktree while the list is up; a second
