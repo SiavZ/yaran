@@ -1,11 +1,11 @@
 // How many human-board cards wait on the person running this yaran, for the
-// phone hub's Tasks for Human button. Their own queue plus the Unassigned one
-// when the board has people (`[board] me`), every card otherwise; news waits on
-// nobody.
+// phone hub's Tasks for Human button: their own queue when the board has people
+// (`[board] me`), every card otherwise. A card nobody has taken is in no
+// person's queue, so it does not count; news waits on nobody.
 
 import { useEffect, useState } from "react"
 
-import { UNASSIGNED, defaultQueue, waitingCount } from "./board"
+import { defaultQueue, waitingCount } from "./board"
 import { boardApi } from "./boardApi"
 
 // shortcut: re-read while the hub is visible, because nothing on the events
@@ -23,10 +23,7 @@ export function useBoardWaiting(): number | null {
       if (cancelled || document.hidden) return
       try {
         const view = await boardApi.get()
-        const queue = defaultQueue(view)
-        // A card nobody has taken is still waiting on someone here, so it keeps the badge lit.
-        const unassigned = queue === null ? 0 : waitingCount(view.cards, UNASSIGNED)
-        if (!cancelled) setCount(waitingCount(view.cards, queue) + unassigned)
+        if (!cancelled) setCount(waitingCount(view.cards, defaultQueue(view)))
       } catch {
         // A badge raises no toast: the next read recovers, and the dialog says why it cannot read.
       }

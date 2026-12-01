@@ -34,6 +34,7 @@
 //! passed through [`crate::sanitize::for_terminal`] before it is stored or
 //! shown and is bounded in length. Nothing on the board is ever executed.
 
+pub mod card_size;
 pub mod category;
 pub mod cli;
 pub mod id;
@@ -485,25 +486,20 @@ impl Card {
         }
     }
 
-    /// Whether the card is in `person`'s queue: assigned to them, or to
-    /// nobody, which is everybody's.
+    /// Whether the card is in `person`'s queue: assigned to them. A card
+    /// assigned to nobody is in no person's queue, only the Unassigned one,
+    /// until somebody takes it.
     pub fn is_for(&self, person: &str) -> bool {
         self.assignee
             .as_deref()
-            .is_none_or(|assignee| same_person(assignee, person))
+            .is_some_and(|assignee| same_person(assignee, person))
     }
 
-    /// Whether the card is in the queue `view` shows. A person's queue holds
-    /// the cards assigned to them; a card assigned to nobody is in the
-    /// Unassigned queue instead, though [`Card::is_for`] still counts it as
-    /// everybody's business.
+    /// Whether the card is in the queue `view` shows.
     pub fn is_in(&self, view: &Audience<'_>) -> bool {
         match view {
             Audience::Everyone => true,
-            Audience::Person(person) => self
-                .assignee
-                .as_deref()
-                .is_some_and(|assignee| same_person(assignee, person)),
+            Audience::Person(person) => self.is_for(person),
             Audience::Unassigned => self.assignee.is_none(),
         }
     }

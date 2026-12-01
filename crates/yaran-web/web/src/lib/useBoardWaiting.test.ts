@@ -27,7 +27,7 @@ function card(id: number, over: Record<string, unknown> = {}) {
 afterEach(() => cleanup())
 
 describe("useBoardWaiting", () => {
-  it("counts the open cards in my queue and the Unassigned queue that wait on a person", async () => {
+  it("counts the open cards in my queue that wait on a person, not the ones nobody has taken", async () => {
     get.mockResolvedValue({
       people: ["Sam", "Alex"],
       me: "Sam",
@@ -41,7 +41,7 @@ describe("useBoardWaiting", () => {
       ],
     })
     const { result } = renderHook(() => useBoardWaiting())
-    await waitFor(() => expect(result.current).toBe(2))
+    await waitFor(() => expect(result.current).toBe(1))
   })
 
   it("stays unknown when the board cannot be read", async () => {

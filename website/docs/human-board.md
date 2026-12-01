@@ -178,8 +178,8 @@ the board has people, and the cards grouped as above. It reads the board again e
 it is open.
 
 On a phone, the agent list's header also carries a **Tasks for Human** button showing how
-many cards wait on you, counting the unassigned ones that nobody has taken yet. The count is
-read again every 15 seconds while the list is on screen.
+many cards in your own queue wait on you; the unassigned ones are nobody's yet, so they do
+not count. The count is read again every 15 seconds while the list is on screen.
 
 Open a card to read it and its conversation, then:
 
@@ -240,6 +240,9 @@ yaran board list --all --json
   posts and replies are signed with its handle, also when it runs without one in its
   environment (yaran recognises the agent by the folder it works in).
   `yaran board show` prints one card whole, conversation included.
+- A card holds up to 200 messages and about 1 MiB of text. A reply (or a summary) that
+  would take it past either is refused, nothing is saved, and the refusal says to resolve
+  the card and post a new one to carry the conversation on.
 - `yaran board summarize` saves a short TL;DR without adding a conversation reply.
   Read the whole card with `show --json` first and pass its `summary_revision`.
   If the card changes before the summary is saved, the write is refused so an older
@@ -275,13 +278,17 @@ yaran board list --unassigned
 ```
 
 - A card posted without `--for` goes to `me`.
-- `--for anyone` puts a card in the **Unassigned** queue, where it waits until somebody
-  takes it: assigning it moves it to that person's queue, and `yaran board assign 14 anyone`
-  sends a card back. A person's queue holds only the cards assigned to them.
+- `--for anyone` (or `nobody`, `everyone`, `all`, `-`) puts a card in the **Unassigned**
+  queue, where it waits until somebody takes it: assigning it moves it to that person's
+  queue, and `yaran board assign 14 anyone` sends a card back. A person's queue holds only
+  the cards assigned to them, so a card for anyone is not a broadcast: even news posted for
+  anyone shows in no person's queue. To tell every person something, post a card for each.
+  Agents pick work up with `yaran board list --unassigned` and `yaran board assign`.
 - A name that is not in `people` is refused with the list, so a typo never parks a card
   in a queue nobody reads.
-- **All** shows every card with whose queue it is in. Only new cards in your own queue and
-  the Unassigned one are announced on the status line.
+- **All** shows every card with whose queue it is in. Only new cards in your own queue, and
+  new replies on them or on cards you posted, are announced on the status line; a card
+  nobody has taken is announced to nobody.
 
 ## Sharing the board
 

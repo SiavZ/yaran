@@ -18,7 +18,7 @@ pub(crate) fn at(minute: i64) -> jiff::Timestamp {
     yaran_core::timefmt::utc(2026, 10, 11, 12, 0, 0) + jiff::SignedDuration::from_mins(minute)
 }
 
-fn new_card(kind: CardKind, ticket: Option<&str>, title: &str) -> NewCard {
+pub(crate) fn new_card(kind: CardKind, ticket: Option<&str>, title: &str) -> NewCard {
     NewCard {
         kind: Some(kind),
         assignee: None,
@@ -1204,7 +1204,7 @@ fn arrow_keys_scroll_the_text_while_the_reply_field_is_focused_and_letters_type(
 
 /// A board for two people, Sam and Alex, run by Alex: one card each, one for
 /// anyone.
-fn team_app() -> App {
+pub(crate) fn team_app() -> App {
     let mut app = test_app(default_bindings());
     app.engine.config.ui.human_board = true;
     app.engine.config.board.people = vec!["Sam".to_string(), "Alex".to_string()];
@@ -1356,26 +1356,6 @@ fn clicking_a_tab_shows_it() {
 }
 
 #[test]
-fn only_cards_for_me_are_announced() {
-    let mut app = team_app();
-    let store = BoardStore::new(&app.engine.paths.root);
-    store
-        .update(|board| {
-            let mut c = new_card(CardKind::Task, None, "For Sam only");
-            c.assignee = Some("Sam".to_string());
-            board.post(&c, at(5))?;
-            board.post(&new_card(CardKind::Task, None, "For anyone"), at(6))
-        })
-        .unwrap();
-    let fresh = app.load_human_board_now();
-    assert_eq!(fresh.len(), 2);
-    let mine = cards_for_me(fresh.clone(), Some("alex"));
-    let titles: Vec<&str> = mine.iter().map(|card| card.title.as_str()).collect();
-    assert_eq!(titles, ["For anyone"]);
-    assert_eq!(cards_for_me(fresh, None).len(), 2, "no me: every card");
-}
-
-#[test]
 fn the_card_view_names_whose_card_it_is() {
     let mut app = team_app();
     app.show_right_tab(RightTab::Queue(Some("Sam".to_string())));
@@ -1438,7 +1418,10 @@ fn a_folder_board_reads_its_notes() {
 /// A board shared by Sam and Alex, run by `me`, holding one card that Sam's
 /// agent `session-1` posted on Sam's board for Alex. The agent runs here only
 /// when `me` is Sam.
-fn two_sided_app(me: &str, blocking: yaran_core::human_board::Blocking) -> (App, String) {
+pub(crate) fn two_sided_app(
+    me: &str,
+    blocking: yaran_core::human_board::Blocking,
+) -> (App, String) {
     let mut app = test_app(default_bindings());
     app.engine.config.ui.human_board = true;
     app.engine.config.board.people = vec!["Sam".to_string(), "Alex".to_string()];
@@ -1485,7 +1468,7 @@ fn card_s1(app: &App) -> Card {
 }
 
 /// Something written on the other side's machine lands on the board.
-fn other_side_says(app: &mut App, from: &str, text: &str, done: ReplyDone) {
+pub(crate) fn other_side_says(app: &mut App, from: &str, text: &str, done: ReplyDone) {
     BoardStore::new(&app.engine.paths.root)
         .update(|board| {
             board.reply(
