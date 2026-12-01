@@ -170,6 +170,15 @@ impl BoardSettings {
             .cloned()
     }
 
+    /// Whether `card` is in the queue of the person running this yaran: one
+    /// assigned to them, or, on a board without people, where the one queue
+    /// holds every card, one nobody has taken. Without a `me`, every card.
+    pub fn in_my_queue(&self, card: &Card) -> bool {
+        self.me
+            .as_deref()
+            .is_none_or(|me| card.is_for(me) || (!self.has_people() && card.assignee.is_none()))
+    }
+
     /// Whether the board has queues for named people.
     pub fn has_people(&self) -> bool {
         !self.people.is_empty()
@@ -301,6 +310,40 @@ mod tests {
 
         let open = resolve(&config("", &[], "", ""));
         assert_eq!(open.person(" Kim ").unwrap().as_deref(), Some("Kim"));
+    }
+
+    #[test]
+    fn a_card_for_nobody_is_unassigned_and_in_no_persons_queue() {
+        use crate::human_board::{Audience, Board, CardKind, NewCard};
+        let mut board = Board::default();
+        for (assignee, title) in [(Some("Sam"), "for Sam"), (None, "for anyone")] {
+            let card = NewCard {
+                kind: Some(CardKind::Info),
+                assignee: assignee.map(str::to_string),
+                title: title.to_string(),
+                ..NewCard::default()
+            };
+            board.post(&card, jiff::Timestamp::UNIX_EPOCH).unwrap();
+        }
+        let (sams, anyones) = (board.card(1).unwrap(), board.card(2).unwrap());
+        assert!(sams.is_for(" SAM ") && sams.is_in(&Audience::Person("sam")));
+        assert!(!sams.is_for("Alex") && !sams.is_in(&Audience::Unassigned));
+        // News for anyone is no broadcast: it waits for somebody to take it.
+        for person in ["Sam", "Alex"] {
+            assert!(!anyones.is_for(person) && !anyones.is_in(&Audience::Person(person)));
+        }
+        assert!(anyones.is_in(&Audience::Unassigned) && anyones.is_in(&Audience::Everyone));
+
+        let team = resolve(&config("", &["Sam", "Alex"], "alex", ""));
+        assert!(!team.in_my_queue(sams) && !team.in_my_queue(anyones));
+        assert!(resolve(&config("", &["Sam", "Alex"], "sam", "")).in_my_queue(sams));
+        // On a board without people the one queue holds the cards nobody took.
+        let solo = resolve(&config("", &[], "alex", ""));
+        assert!(solo.in_my_queue(anyones) && !solo.in_my_queue(sams));
+        assert!(
+            resolve(&config("", &[], "", "")).in_my_queue(sams),
+            "no me: every card"
+        );
     }
 
     #[test]

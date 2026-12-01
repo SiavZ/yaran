@@ -1008,7 +1008,8 @@ work, or hang on a credential prompt.
 
 **Mitigation in code.** Every note is read through the same cleaning and length
 bounds a posted card gets (terminal sanitizer, per-field caps), a note larger
-than `MAX_NOTE_BYTES` is not read, symlinks are not followed, and a note that
+than `MAX_NOTE_BYTES` is not read (yaran refuses to grow a card past
+`MAX_CARD_BYTES`, a quarter of that, so none of its own cards is skipped), symlinks are not followed, and a note that
 does not parse (or duplicates another's id) is listed as unreadable, left
 exactly as it is, and its id is never handed to a new card. A change rewrites
 only the notes of the cards it changed, each through a hidden temporary file

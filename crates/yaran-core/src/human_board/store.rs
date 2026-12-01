@@ -20,6 +20,7 @@
 //! Uses:
 //! human_board/store.rs
 //! ├── human_board
+//! ├── human_board::card_size
 //! ├── human_board::id
 //! ├── human_board::markdown
 //! ├── private_file
@@ -46,12 +47,9 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context, Result, bail};
 use jiff::Timestamp;
 
+use super::card_size::{MAX_NOTE_BYTES, refuse_growth_past_limit};
 use super::id::CardId;
 use super::{BOARD_FILE, BOARD_LOCK, BOARD_VERSION, Board, markdown};
-
-/// Largest note a folder board reads, in bytes. A card's text is bounded far
-/// below this; a bigger file is not a card yaran wrote.
-pub const MAX_NOTE_BYTES: u64 = 256 * 1024;
 
 #[derive(Clone, Debug)]
 enum Backend {
@@ -161,6 +159,7 @@ impl BoardStore {
         let value = change(&mut board)?;
         board.version = BOARD_VERSION;
         board.prune();
+        refuse_growth_past_limit(&before, &board)?;
         match &self.backend {
             Backend::Document(path) => write_document(path, &board)?,
             Backend::Folder(dir) => write_folder(dir, &before, &board)?,

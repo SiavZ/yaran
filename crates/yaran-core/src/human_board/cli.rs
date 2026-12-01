@@ -40,8 +40,8 @@ Subcommands:
                        is unique per ticket, kind and person: posting again
                        with the same --ticket, --kind and --for updates it in
                        place (its priority too, when --priority is given).
-                       --for defaults to [board] me; \"anyone\" is nobody in
-                       particular. --category files it under one of [board]
+                       --for defaults to [board] me; \"anyone\" is in no
+                       person's queue. --category files it under one of [board]
                        categories. --blocking says you cannot carry on until
                        a person answers: the board marks the queue until one
                        does. --detail - reads the detail from standard input.

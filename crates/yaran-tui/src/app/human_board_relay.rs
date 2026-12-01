@@ -274,11 +274,12 @@ impl App {
         let mut fresh: Vec<(&Card, &yaran_core::human_board::Message)> = Vec::new();
         let known = self.human_board.talk.known_messages.take();
         for card in &board.cards {
-            let concerns_me = card.is_for(&me)
-                || settings
-                    .as_ref()
-                    .and_then(|settings| settings.origin_of(card))
-                    .is_some_and(|origin| same_person(&origin, &me));
+            let concerns_me = settings.as_ref().is_some_and(|settings| {
+                settings.in_my_queue(card)
+                    || settings
+                        .origin_of(card)
+                        .is_some_and(|origin| same_person(&origin, &me))
+            });
             for message in &card.thread {
                 if message.is_from_side(&me) {
                     continue;
@@ -459,3 +460,7 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "human_board_queue_tests.rs"]
+mod queue_tests;

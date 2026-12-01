@@ -616,11 +616,12 @@ pub(crate) fn fit_width(text: &str, width: usize) -> String {
 }
 
 /// The new cards worth announcing on this machine: the ones in `me`'s queue
-/// (theirs, or anyone's). Without a `me`, every new card.
-pub(crate) fn cards_for_me(fresh: Vec<Card>, me: Option<&str>) -> Vec<Card> {
+/// ([`BoardSettings::in_my_queue`]). A card nobody has taken is in no
+/// person's queue, so it is announced to nobody.
+pub(crate) fn cards_for_me(fresh: Vec<Card>, settings: Option<&BoardSettings>) -> Vec<Card> {
     fresh
         .into_iter()
-        .filter(|card| me.is_none_or(|me| card.is_for(me)))
+        .filter(|card| settings.is_none_or(|settings| settings.in_my_queue(card)))
         .collect()
 }
 
@@ -771,12 +772,8 @@ impl App {
         if !first && let Some(syncer) = self.human_board.syncer.as_ref() {
             syncer.poke();
         }
-        let me = self
-            .human_board
-            .settings
-            .as_ref()
-            .and_then(|settings| settings.me.clone());
-        if let Some(message) = announcement(&cards_for_me(fresh, me.as_deref())) {
+        let fresh = cards_for_me(fresh, self.human_board.settings.as_ref());
+        if let Some(message) = announcement(&fresh) {
             self.set_info(message);
         }
         self.after_board_snapshot();
