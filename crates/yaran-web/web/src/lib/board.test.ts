@@ -77,6 +77,25 @@ describe("board", () => {
     ])
   })
 
+  it("groups open cards by category as core does: configured ones in order, others next, none last", () => {
+    const cards = [
+      card({ id: 1, category: "finance" }),
+      card({ id: 2 }),
+      card({ id: 3, category: "Hiring" }),
+      card({ id: 4, category: "Technical" }),
+      card({ id: 5, category: "hiring" }),
+      card({ id: 6, category: "Technical", resolved_at: "2026-11-19T01:00:00Z" }),
+    ]
+    const sections = boardSections(cards, null, null, "category", ["Technical", "Finance", "Legal"])
+    expect(sections.map((s) => [s.heading, s.cards.map((c) => c.id)])).toEqual([
+      ["Technical", [4]],
+      ["Finance", [1]],
+      ["Hiring", [3, 5]],
+      ["No category", [2]],
+      ["Done", [6]],
+    ])
+  })
+
   it("counts open cards that wait on a person, not news", () => {
     const cards = [
       card({ id: 1, kind: "info" }),

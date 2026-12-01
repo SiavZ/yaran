@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, RotateCcw, Send, TriangleAlert } from "lucide-react"
+import { ArrowLeft, Check, Layers, RotateCcw, Send, TriangleAlert } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { Textarea } from "@/components/ui/textarea"
@@ -23,6 +23,7 @@ import {
   priorityMarker,
   queueLabel,
   waitingCount,
+  type Grouping,
   type Queue,
 } from "@/lib/board"
 import { boardApi, type BoardCard, type BoardView } from "@/lib/boardApi"
@@ -39,6 +40,25 @@ import { closeBoard, useYaran } from "@/lib/store"
 // the page visible, because nothing on the events socket says the board file
 // changed; push a board-changed event if the poll ever costs too much.
 const BOARD_POLL_MS = 3000
+
+// The list's grouping is a view choice remembered per device, unlike the queue
+// and the filter, which start over each time. Storage that is missing or throws
+// (private mode) reads as by kind, and a write that fails switches this visit only.
+const GROUPING_KEY = "yaran:board-grouping"
+function readGrouping(): Grouping {
+  try {
+    return localStorage.getItem(GROUPING_KEY) === "category" ? "category" : "kind"
+  } catch {
+    return "kind"
+  }
+}
+function writeGrouping(grouping: Grouping): void {
+  try {
+    localStorage.setItem(GROUPING_KEY, grouping)
+  } catch {
+    // Best-effort, as above.
+  }
+}
 
 export function BoardDialog() {
   const { boardOpen } = useYaran()
@@ -63,6 +83,7 @@ function BoardBody() {
   const [queue, setQueue] = useState<Queue | undefined>(undefined)
   // The category the list shows alone; `null` is every category.
   const [category, setCategory] = useState<string | null>(null)
+  const [grouping, setGrouping] = useState<Grouping>(readGrouping)
   const [openId, setOpenId] = useState<BoardCard["id"] | null>(null)
 
   const load = useCallback(async () => {
@@ -118,6 +139,11 @@ function BoardBody() {
       onQueue={setQueue}
       category={category}
       onCategory={setCategory}
+      grouping={grouping}
+      onGrouping={(next) => {
+        setGrouping(next)
+        writeGrouping(next)
+      }}
       onOpen={setOpenId}
     />
   )
@@ -130,6 +156,8 @@ function BoardList({
   onQueue,
   category,
   onCategory,
+  grouping,
+  onGrouping,
   onOpen,
 }: {
   view: BoardView | null
@@ -138,11 +166,19 @@ function BoardList({
   onQueue: (queue: Queue) => void
   category: string | null
   onCategory: (category: string | null) => void
+  grouping: Grouping
+  onGrouping: (grouping: Grouping) => void
   onOpen: (id: BoardCard["id"]) => void
 }) {
   const cards = useMemo(() => view?.cards ?? [], [view])
-  const sections = useMemo(() => boardSections(cards, queue, category), [cards, queue, category])
-  const categories = view?.categories ?? []
+  const categories = useMemo(() => view?.categories ?? [], [view])
+  const sections = useMemo(
+    () => boardSections(cards, queue, category, grouping, categories),
+    [cards, queue, category, grouping, categories],
+  )
+  // A board with no configured categories still groups whatever its cards carry.
+  const groupable = categories.length > 0 || cards.some((c) => c.category)
+  const byCategory = grouping === "category"
   const queues: Queue[] =
     view && view.people.length > 0 ? [...view.people, UNASSIGNED, null] : []
   return (
@@ -187,6 +223,20 @@ function BoardList({
       {categories.length > 0 ? (
         <CategoryFilter categories={categories} category={category} onCategory={onCategory} />
       ) : null}
+      {groupable ? (
+        // A switch like the queue buttons: pressed groups the list under a
+        // heading per category, and each row then names its kind instead.
+        <Button
+          size="sm"
+          variant={byCategory ? "default" : "outline"}
+          aria-pressed={byCategory}
+          className="pointer-coarse:h-10"
+          onClick={() => onGrouping(byCategory ? "kind" : "category")}
+        >
+          <Layers />
+          By category
+        </Button>
+      ) : null}
       </div>
 
       <div className="max-h-[60vh] overflow-y-auto pr-2 [scrollbar-gutter:stable]">
@@ -201,15 +251,21 @@ function BoardList({
               : "Nothing waits on you. Cards agents post show up here."}
           </p>
         ) : null}
-        {sections.map((section) => (
-          <section key={section.heading} className="mb-3">
+        {sections.map((section, index) => (
+          // By index too: a category may be named like Done or No category.
+          <section key={`${index}:${section.heading}`} className="mb-3">
             <h3 className="px-2 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
               {section.heading} ({section.cards.length})
             </h3>
             <ul className="flex flex-col gap-1">
               {section.cards.map((c) => (
                 <li key={String(c.id)}>
-                  <CardRow card={c} showAssignee={queue === null && queues.length > 0} onOpen={onOpen} />
+                  <CardRow
+                    card={c}
+                    showAssignee={queue === null && queues.length > 0}
+                    tag={byCategory ? c.kind : c.category}
+                    onOpen={onOpen}
+                  />
                 </li>
               ))}
             </ul>
@@ -229,10 +285,13 @@ function BoardList({
 function CardRow({
   card,
   showAssignee,
+  tag,
   onOpen,
 }: {
   card: BoardCard
   showAssignee: boolean
+  /** The card's category, or under the category view its kind. */
+  tag: string | undefined
   onOpen: (id: BoardCard["id"]) => void
 }) {
   const marker = priorityMarker(card)
@@ -256,9 +315,7 @@ function CardRow({
           blocking
         </span>
       ) : null}
-      {card.category ? (
-        <span className="max-w-28 shrink-0 truncate text-xs text-muted-foreground">{card.category}</span>
-      ) : null}
+      {tag ? <span className="max-w-28 shrink-0 truncate text-xs text-muted-foreground">{tag}</span> : null}
       {showAssignee && card.assignee ? (
         <span className="shrink-0 text-xs text-muted-foreground">{card.assignee}</span>
       ) : null}

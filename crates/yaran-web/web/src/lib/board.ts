@@ -1,7 +1,8 @@
 // Pure decisions for the Board dialog: which queue a card is in, and how the
 // list groups. The groups and their order mirror the terminal UI's board
-// (`yaran_core::human_board::CardKind::heading`), and the server already sends
-// the open cards in board order (kind, urgency, newest first).
+// (`yaran_core::human_board::CardKind::heading`, and `category::by_category`
+// for the category view), and the server already sends the open cards in
+// board order (kind, urgency, newest first).
 
 import type { BoardCard, BoardView, CardKind, CardPriority } from "./boardApi"
 
@@ -13,6 +14,10 @@ const HEADINGS: Record<CardKind, string> = {
 }
 const KIND_ORDER: CardKind[] = ["task", "validate", "confirm", "info"]
 export const DONE_HEADING = "Done"
+export const NO_CATEGORY_HEADING = "No category"
+
+/** How the list groups its open cards: a heading per kind, or per category. */
+export type Grouping = "kind" | "category"
 
 /** Names are matched case-insensitively, ignoring surrounding space, as core does. */
 export function samePerson(a: string, b: string): boolean {
@@ -65,15 +70,42 @@ export interface BoardSection {
   cards: BoardCard[]
 }
 
-/** The list's groups for `queue` under `category`, empty groups left out, Done last. */
-export function boardSections(cards: BoardCard[], queue: Queue, category: string | null = null): BoardSection[] {
+/** The list's groups for `queue` under `category`, by `grouping`, empty groups left out, Done last. */
+export function boardSections(
+  cards: BoardCard[],
+  queue: Queue,
+  category: string | null = null,
+  grouping: Grouping = "kind",
+  categories: string[] = [],
+): BoardSection[] {
   const shown = cards.filter((c) => inQueue(c, queue) && inCategory(c, category))
-  const sections: BoardSection[] = KIND_ORDER.map((kind) => ({
-    heading: HEADINGS[kind],
-    cards: shown.filter((c) => isOpen(c) && c.kind === kind),
-  }))
+  const open = shown.filter(isOpen)
+  const sections: BoardSection[] =
+    grouping === "kind"
+      ? KIND_ORDER.map((kind) => ({ heading: HEADINGS[kind], cards: open.filter((c) => c.kind === kind) }))
+      : byCategory(open, categories)
   sections.push({ heading: DONE_HEADING, cards: shown.filter((c) => !isOpen(c)) })
   return sections.filter((s) => s.cards.length > 0)
+}
+
+/** `categories` in order, any other category in order of first appearance, then the cards with none, as core's `by_category`. */
+function byCategory(open: BoardCard[], categories: string[]): BoardSection[] {
+  const sections: BoardSection[] = categories.map((heading) => ({ heading, cards: [] }))
+  const none: BoardSection = { heading: NO_CATEGORY_HEADING, cards: [] }
+  for (const card of open) {
+    const filed = card.category
+    if (!filed) {
+      none.cards.push(card)
+      continue
+    }
+    let section = sections.find((s) => sameCategory(s.heading, filed))
+    if (section === undefined) {
+      section = { heading: filed, cards: [] }
+      sections.push(section)
+    }
+    section.cards.push(card)
+  }
+  return [...sections, none]
 }
 
 /** How many open cards in `queue` wait on a person (news waits on nobody). */

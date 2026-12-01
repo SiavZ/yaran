@@ -8,7 +8,7 @@
 use anyhow::{Result, bail};
 use jiff::Timestamp;
 
-use super::{Board, BoardSettings, CardId, clean_line};
+use super::{Board, BoardSettings, Card, CardId, clean_line};
 
 /// Longest category kept; a longer one is cut.
 pub const MAX_CATEGORY_CHARS: usize = 40;
@@ -40,6 +40,38 @@ pub fn category_matches(card: Option<&str>, wanted: Option<&str>) -> bool {
         (None, None) => true,
         _ => false,
     }
+}
+
+/// `cards` by category, each group in the order the cards came: the
+/// configured `categories` first, in their order and spelling, then any other
+/// category a card carries, in order of first appearance, then the cards with
+/// none (`None`). Empty groups are left out.
+pub fn by_category<'a>(
+    cards: impl IntoIterator<Item = &'a Card>,
+    categories: &[String],
+) -> Vec<(Option<String>, Vec<&'a Card>)> {
+    let mut groups: Vec<(Option<String>, Vec<&Card>)> = categories
+        .iter()
+        .map(|category| (Some(category.clone()), Vec::new()))
+        .collect();
+    let mut none = Vec::new();
+    for card in cards {
+        let Some(category) = card.category.as_deref() else {
+            none.push(card);
+            continue;
+        };
+        let group = groups.iter_mut().find(|(name, _)| {
+            name.as_deref()
+                .is_some_and(|name| same_category(name, category))
+        });
+        match group {
+            Some((_, group)) => group.push(card),
+            None => groups.push((Some(category.to_string()), vec![card])),
+        }
+    }
+    groups.push((None, none));
+    groups.retain(|(_, group)| !group.is_empty());
+    groups
 }
 
 /// `[board] categories` without blanks or repeats, in the configured order
@@ -179,6 +211,45 @@ mod tests {
         assert!(!category_matches(Some("Finance"), None));
         assert!(!category_matches(None, Some("Finance")));
         assert!(category_matches(Some("Finance"), Some("finance")));
+    }
+
+    #[test]
+    fn cards_group_by_category_configured_ones_first_and_none_last() {
+        let mut board = Board::default();
+        let now = Timestamp::UNIX_EPOCH;
+        for (title, category) in [
+            ("a", Some("finance")),
+            ("b", None),
+            ("c", Some("Hiring")),
+            ("d", Some("Technical")),
+            ("e", Some("hiring")),
+        ] {
+            let card = NewCard {
+                kind: Some(CardKind::Task),
+                title: title.to_string(),
+                category: category.map(ToString::to_string),
+                ..NewCard::default()
+            };
+            board.post(&card, now).unwrap();
+        }
+        let configured = ["Technical", "Finance", "Legal"].map(String::from);
+        let grouped = by_category(&board.cards, &configured);
+        let groups: Vec<(Option<&str>, Vec<&str>)> = grouped
+            .iter()
+            .map(|(name, cards)| {
+                let titles = cards.iter().map(|card| card.title.as_str()).collect();
+                (name.as_deref(), titles)
+            })
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (Some("Technical"), vec!["d"]),
+                (Some("Finance"), vec!["a"]),
+                (Some("Hiring"), vec!["c", "e"]),
+                (None, vec!["b"]),
+            ]
+        );
     }
 
     #[test]

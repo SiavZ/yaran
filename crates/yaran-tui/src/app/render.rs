@@ -6771,6 +6771,29 @@ impl App {
         }
     }
 
+    /// A group heading of the board: its words, then its count in `tone`.
+    fn board_heading_line(
+        &self,
+        label: &str,
+        tone: Color,
+        count: usize,
+        width: usize,
+    ) -> Line<'static> {
+        let count = format!(" {count}");
+        Line::from(vec![
+            Span::styled(
+                super::human_board::fit_width(
+                    &format!(" {label}"),
+                    width.saturating_sub(display_width(&count)),
+                ),
+                Style::default()
+                    .fg(self.theme.help_section_header_fg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(count, Style::default().fg(tone)),
+        ])
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "headings, cards and the selection share one viewport computation"
@@ -6783,10 +6806,13 @@ impl App {
         selected_slot: Option<usize>,
         focus: FocusState,
     ) {
-        use super::human_board::{BoardRow, DONE_HEADING, fit_width};
+        use super::human_board::{
+            BoardRow, DONE_HEADING, Grouping, NO_CATEGORY_HEADING, fit_width,
+        };
 
         let dim = Style::default().fg(self.theme.hint_dim_desc_fg);
         let view = self.human_board.view();
+        let grouping = self.human_board.grouping;
         let (rows, _) = self.human_board.rows(board);
         // Beside people's queues, the every-card view names whose each card is.
         let show_assignee = view == yaran_core::human_board::Audience::Everyone
@@ -6858,19 +6884,12 @@ impl App {
                         Some(kind) => (kind.heading(), self.theme.help_section_header_fg),
                         None => (DONE_HEADING, self.theme.hint_dim_desc_fg),
                     };
-                    let count = format!(" {count}");
-                    Line::from(vec![
-                        Span::styled(
-                            fit_width(
-                                &format!(" {label}"),
-                                width.saturating_sub(display_width(&count)),
-                            ),
-                            Style::default()
-                                .fg(self.theme.help_section_header_fg)
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::styled(count, Style::default().fg(tone)),
-                    ])
+                    self.board_heading_line(label, tone, *count, width)
+                }
+                BoardRow::CategoryHeading { category, count } => {
+                    self.mouse_layout.board_row_to_slot.push(None);
+                    let label = category.as_deref().unwrap_or(NO_CATEGORY_HEADING);
+                    self.board_heading_line(label, self.theme.help_section_header_fg, *count, width)
                 }
                 BoardRow::Card { id, slot } => {
                     self.mouse_layout.board_row_to_slot.push(Some(*slot));
@@ -6923,17 +6942,19 @@ impl App {
                         + 1
                         + display_width(&who);
                     let age_width = display_width(&age) + 2;
-                    // The category gives way before the title is cut short.
-                    let mut category = card
-                        .category
-                        .as_deref()
-                        .map_or_default(|category| format!("{category} "));
-                    if width.saturating_sub(fixed + display_width(&category) + age_width + 1)
+                    // The category gives way before the title is cut short. The
+                    // category view names each card's kind there instead.
+                    let tag = match grouping {
+                        Grouping::Kind => card.category.as_deref(),
+                        Grouping::Category => Some(card.kind.as_str()),
+                    };
+                    let mut tag = tag.map_or_default(|tag| format!("{tag} "));
+                    if width.saturating_sub(fixed + display_width(&tag) + age_width + 1)
                         < BOARD_TITLE_FLOOR
                     {
-                        category.clear();
+                        tag.clear();
                     }
-                    fixed += display_width(&category);
+                    fixed += display_width(&tag);
                     let title_budget = width.saturating_sub(fixed + age_width + 1);
                     let title = fit_width(&card.title, title_budget);
                     let padding = width
@@ -6951,7 +6972,7 @@ impl App {
                         Span::styled(" ", base),
                         Span::styled(title, base.fg(title_tone)),
                         Span::styled(" ".repeat(padding), base),
-                        Span::styled(category, base.fg(self.theme.hint_dim_desc_fg)),
+                        Span::styled(tag, base.fg(self.theme.hint_dim_desc_fg)),
                         Span::styled(who, base.fg(self.theme.hint_desc_fg)),
                         Span::styled(age, base.fg(self.theme.hint_dim_desc_fg)),
                         Span::styled(" ", base),
