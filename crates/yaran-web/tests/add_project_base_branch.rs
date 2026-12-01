@@ -116,6 +116,9 @@ async fn boot() -> Fixture {
     // which refuses the checkout-default add this test drives. Shared tests
     // opt in explicitly.
     engine.config.workspace = None;
+    // The disk guard samples the host's real disk; a nearly full machine would
+    // refuse every create. The guard is covered by `yaran_core::engine::limits`.
+    engine.config.limits.disk_high_water_pct = 0;
     // The agent CLI is the one thing that cannot run here; `cat` stands in for
     // it so the create journey spawns a real PTY.
     engine.config.providers.commands.insert(
