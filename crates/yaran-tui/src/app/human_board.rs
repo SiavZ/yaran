@@ -64,6 +64,18 @@ pub(crate) const NEWS_CLOSED_BY: &str = "board";
 const NEWS_CHECK_EVERY: Duration = Duration::from_secs(60);
 /// The heading of the resolved group.
 pub(crate) const DONE_HEADING: &str = "Done";
+/// The heading of the open cards filed under no category, in the category view.
+pub(crate) const NO_CATEGORY_HEADING: &str = "No category";
+
+/// How the board pane groups its open cards (toggle-board-category-view).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Grouping {
+    /// A heading per kind, in the board's column order.
+    #[default]
+    Kind,
+    /// A heading per category, as [`yaran_core::human_board::category::by_category`] orders them.
+    Category,
+}
 
 /// A tab of the right column while the board is on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,18 +152,25 @@ pub(crate) enum BoardRow {
         kind: Option<CardKind>,
         count: usize,
     },
+    /// A group heading in the category view: a category, or (`None`) none.
+    CategoryHeading {
+        category: Option<String>,
+        count: usize,
+    },
     /// A card, by id. `slot` is its index among the selectable cards.
     Card { id: CardId, slot: usize },
 }
 
 /// The cards `view` shows as rows, and the selectable card ids in the same
-/// order. Open cards come grouped by kind in the board's column order; the
-/// most recently resolved follow under "Done".
-/// With `category`, only the cards filed under it.
+/// order. Open cards come grouped by kind in the board's column order, or by
+/// category (`categories` first, in order); the most recently resolved
+/// follow under "Done". With `category`, only the cards filed under it.
 pub(crate) fn board_rows(
     board: &Board,
     view: &Audience<'_>,
     category: Option<&str>,
+    grouping: Grouping,
+    categories: &[String],
 ) -> (Vec<BoardRow>, Vec<CardId>) {
     let filed = |card: &&Card| passes(category, card);
     let open: Vec<&Card> = board
@@ -166,15 +185,8 @@ pub(crate) fn board_rows(
         .collect();
     let mut rows = Vec::new();
     let mut slots = Vec::new();
-    for kind in CardKind::ALL {
-        let cards: Vec<&Card> = open.iter().copied().filter(|c| c.kind == kind).collect();
-        if cards.is_empty() {
-            continue;
-        }
-        rows.push(BoardRow::Heading {
-            kind: Some(kind),
-            count: cards.len(),
-        });
+    let mut push = |heading: BoardRow, cards: &[&Card]| {
+        rows.push(heading);
         for card in cards {
             rows.push(BoardRow::Card {
                 id: card.id.clone(),
@@ -182,19 +194,34 @@ pub(crate) fn board_rows(
             });
             slots.push(card.id.clone());
         }
+    };
+    match grouping {
+        Grouping::Kind => {
+            for kind in CardKind::ALL {
+                let cards: Vec<&Card> = open.iter().copied().filter(|c| c.kind == kind).collect();
+                if !cards.is_empty() {
+                    let count = cards.len();
+                    push(
+                        BoardRow::Heading {
+                            kind: Some(kind),
+                            count,
+                        },
+                        &cards,
+                    );
+                }
+            }
+        }
+        Grouping::Category => {
+            let groups = yaran_core::human_board::category::by_category(open, categories);
+            for (category, cards) in groups {
+                let count = cards.len();
+                push(BoardRow::CategoryHeading { category, count }, &cards);
+            }
+        }
     }
     if !done.is_empty() {
-        rows.push(BoardRow::Heading {
-            kind: None,
-            count: done.len(),
-        });
-        for card in done {
-            rows.push(BoardRow::Card {
-                id: card.id.clone(),
-                slot: slots.len(),
-            });
-            slots.push(card.id.clone());
-        }
+        let count = done.len();
+        push(BoardRow::Heading { kind: None, count }, &done);
     }
     (rows, slots)
 }
@@ -459,6 +486,8 @@ pub(crate) struct HumanBoardState {
     /// The category the pane shows alone (filter-board-by-category), or
     /// `None` for every category. View state of this terminal UI only.
     pub(crate) category: Option<String>,
+    /// How the pane groups its open cards. View state of this terminal UI only.
+    pub(crate) grouping: Grouping,
     /// The open card ids already seen, so only genuinely new cards are
     /// announced. `None` until the first snapshot: the cards already on the
     /// board at startup are not news.
@@ -511,9 +540,15 @@ impl HumanBoardState {
         self.rows(board).1.iter().position(|slot| slot == id)
     }
 
-    /// The rows the pane shows of `board`: its queue, under its category.
+    /// The rows the pane shows of `board`: its queue, under its category, in
+    /// its grouping.
     pub(crate) fn rows(&self, board: &Board) -> (Vec<BoardRow>, Vec<CardId>) {
-        board_rows(board, &self.view(), self.category.as_deref())
+        let categories = self
+            .settings
+            .as_ref()
+            .map_or(&[][..], |settings| &settings.categories);
+        let category = self.category.as_deref();
+        board_rows(board, &self.view(), category, self.grouping, categories)
     }
 
     /// The selected card.
@@ -548,6 +583,12 @@ impl HumanBoardState {
     /// keeping the selection the way switching tabs does.
     pub(crate) fn set_category(&mut self, category: Option<String>) {
         self.category = category;
+        self.reconcile_selection(None);
+    }
+
+    /// Group the open cards by `grouping`, keeping the selected card.
+    pub(crate) fn set_grouping(&mut self, grouping: Grouping) {
+        self.grouping = grouping;
         self.reconcile_selection(None);
     }
 

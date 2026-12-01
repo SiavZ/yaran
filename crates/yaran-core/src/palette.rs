@@ -699,6 +699,13 @@ pub const PALETTE_COMMANDS: &[PaletteCommand] = &[
         // No app-menu entry: the web's Tasks for Human dialog carries its own
         // category filter beside the queue buttons.
     },
+    PaletteCommand {
+        action: Action::ToggleBoardCategoryView,
+        name: "toggle-board-category-view",
+        description: "Group the board's cards by category, or by kind again",
+        // No app-menu entry: the web's Tasks for Human dialog carries its own
+        // By category switch beside the category filter.
+    },
     // ── Yaran Cloud ───────────────────────────────────────────────
     // Global and parameter-free, so the web gets a counterpart: the app menu's
     // one "Yaran Cloud…" dialog covers login, rotate, logout and status, and

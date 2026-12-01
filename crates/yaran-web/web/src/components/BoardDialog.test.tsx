@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 import type { BoardCard, BoardView } from "@/lib/boardApi"
 import { proseText, type Prose } from "@/lib/prose"
@@ -84,6 +84,7 @@ function lastToast(): string {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.clear()
   api.resolve.mockResolvedValue({ changed: true })
   api.reply.mockResolvedValue({ sent_to: "Fixer" })
   api.assign.mockResolvedValue({ changed: true })
@@ -175,6 +176,53 @@ describe("BoardDialog", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Technical" }))
     await screen.findByText(/Nothing here is filed under/)
     expect(screen.queryByText("Renew the domain")).toBeNull()
+  })
+
+  it("groups the list by category, names each row's kind, and remembers it on this device", async () => {
+    api.get.mockResolvedValue(
+      board([
+        card({ id: 1, title: "Renew the domain", category: "Finance" }),
+        card({ id: 2, kind: "validate", title: "Check the keys", category: "Technical" }),
+        card({ id: 3, title: "Pick a date" }),
+      ]),
+    )
+    render(<BoardDialog />)
+    await screen.findByText("Pick a date")
+    fireEvent.click(screen.getByRole("button", { name: "By category" }))
+    expect(screen.getByRole("button", { name: "By category" }).getAttribute("aria-pressed")).toBe("true")
+    const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)
+    expect(headings).toEqual(["Technical (1)", "Finance (1)", "No category (1)"])
+    expect(screen.getByText("validate")).toBeTruthy()
+
+    cleanup()
+    render(<BoardDialog />)
+    expect(await screen.findByText("No category (1)")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "By category" }))
+    expect(screen.getByText("Tasks for you (2)")).toBeTruthy()
+  })
+
+  it("groups by kind, with no switch, when a remembered category view has nothing to group", async () => {
+    localStorage.setItem("yaran:board-grouping", "category")
+    api.get.mockResolvedValue({ ...board([card({ id: 1, title: "Pick a date" })]), categories: [] })
+    render(<BoardDialog />)
+    await screen.findByText("Pick a date")
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Tasks for you (1)"])
+    expect(screen.queryByRole("button", { name: "By category" })).toBeNull()
+  })
+
+  it("keeps focus on a card when a group above it empties on the next poll", async () => {
+    const check = card({ id: 2, kind: "validate", title: "Check the page" })
+    api.get.mockResolvedValue(board([card({ id: 1, title: "Approve the terms" }), check]))
+    render(<BoardDialog />)
+    const row = (await screen.findByText("Check the page")).closest("button")!
+    row.focus()
+
+    api.get.mockResolvedValue(board([card({ id: 1, title: "Approve the terms", resolved_at: "2026-11-19T01:00:00Z" }), check]))
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"))
+    })
+    await waitFor(() => expect(screen.queryByText("Tasks for you (1)")).toBeNull())
+    expect(document.activeElement).toBe(row)
   })
 
   it("marks a card done from its view when the reply box is empty", async () => {

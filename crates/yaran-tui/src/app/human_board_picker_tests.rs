@@ -1,11 +1,13 @@
 //! The human board's picker: filing a card under a category from the
-//! palette, filtering the board pane by category, and the words both say.
+//! palette, filtering the board pane by category, the category view, and the
+//! words they say.
 
 use crossterm::event::KeyCode;
 use yaran_core::human_board::{BoardStore, CardId};
 
 use crate::app::PromptState;
 use crate::app::human_board::tests::{at, board_app, key, latest_status, sample_board, screen};
+use crate::app::human_board::{BoardRow, Grouping};
 
 #[test]
 fn the_palette_files_the_selected_card_under_a_category() {
@@ -163,4 +165,55 @@ fn the_board_s_words_name_the_unassigned_queue_and_no_category() {
     );
     assert_eq!(queue_words(Some("Sam")), "Sam's queue");
     assert_eq!(filed_words(None), "without a category");
+}
+
+#[test]
+fn the_category_view_groups_open_cards_by_category_and_names_each_kind() {
+    let mut board = sample_board();
+    board
+        .set_category(CardId::plain(3), Some("Finance"), at(6))
+        .unwrap();
+    board
+        .set_category(CardId::plain(4), Some("Technical"), at(6))
+        .unwrap();
+    let mut app = board_app(Some(board));
+    app.execute_command("toggle-board-category-view").unwrap();
+    assert_eq!(app.human_board.grouping, Grouping::Category);
+    assert!(
+        latest_status(&app).contains("groups its open cards by category"),
+        "{}",
+        latest_status(&app)
+    );
+
+    let (rows, slots) = app.human_board.rows(app.human_board.readable().unwrap());
+    let headings: Vec<Option<&str>> = rows
+        .iter()
+        .filter_map(|row| match row {
+            BoardRow::CategoryHeading { category, .. } => Some(category.as_deref()),
+            BoardRow::Heading { .. } | BoardRow::Card { .. } => None,
+        })
+        .collect();
+    // The configured order (Technical before Finance), then no category.
+    assert_eq!(headings, [Some("Technical"), Some("Finance"), None]);
+    // Board order within a group; the resolved card stays under Done.
+    assert_eq!(slots, [4, 3, 2, 1, 5]);
+    let text = screen(&mut app);
+    assert!(text.contains(" Technical 1"), "{text}");
+    assert!(text.contains(" No category 2"), "{text}");
+    assert!(text.contains(" Done 1"), "{text}");
+    assert!(text.contains("confirm"), "the row names its kind: {text}");
+
+    app.execute_command("toggle-board-category-view").unwrap();
+    assert_eq!(app.human_board.grouping, Grouping::Kind);
+    assert!(latest_status(&app).contains("by kind again"));
+    assert!(screen(&mut app).contains("Tasks for you"));
+
+    app.engine.config.ui.human_board = false;
+    app.execute_command("toggle-board-category-view").unwrap();
+    assert_eq!(
+        app.human_board.grouping,
+        Grouping::Kind,
+        "a hidden board stays as it was"
+    );
+    assert!(latest_status(&app).contains("board is hidden"));
 }

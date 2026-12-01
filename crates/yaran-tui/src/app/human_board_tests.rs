@@ -124,12 +124,12 @@ pub(crate) fn board_app(board: Option<Board>) -> App {
 #[test]
 fn rows_group_open_cards_by_kind_then_show_recent_done() {
     let board = sample_board();
-    let (rows, slots) = board_rows(&board, &Audience::Everyone, None);
+    let (rows, slots) = board_rows(&board, &Audience::Everyone, None, Grouping::Kind, &[]);
     let headings: Vec<Option<CardKind>> = rows
         .iter()
         .filter_map(|row| match row {
             BoardRow::Heading { kind, .. } => Some(*kind),
-            BoardRow::Card { .. } => None,
+            BoardRow::CategoryHeading { .. } | BoardRow::Card { .. } => None,
         })
         .collect();
     assert_eq!(
@@ -155,7 +155,13 @@ fn rows_group_open_cards_by_kind_then_show_recent_done() {
 
 #[test]
 fn an_empty_board_has_no_rows() {
-    let (rows, slots) = board_rows(&Board::default(), &Audience::Everyone, None);
+    let (rows, slots) = board_rows(
+        &Board::default(),
+        &Audience::Everyone,
+        None,
+        Grouping::Kind,
+        &[],
+    );
     assert_eq!(rows, Vec::<crate::app::human_board::BoardRow>::new());
     assert_eq!(slots, Vec::<yaran_core::human_board::CardId>::new());
 }
@@ -170,7 +176,7 @@ fn done_shows_only_the_most_recent_few() {
         let id = board.cards.last().unwrap().id.clone();
         board.resolve(id, None, None, at(n)).unwrap();
     }
-    let (rows, slots) = board_rows(&board, &Audience::Everyone, None);
+    let (rows, slots) = board_rows(&board, &Audience::Everyone, None, Grouping::Kind, &[]);
     assert_eq!(slots.len(), RECENT_DONE);
     assert_eq!(rows.len(), RECENT_DONE + 1);
 }

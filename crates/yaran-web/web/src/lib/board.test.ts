@@ -77,6 +77,39 @@ describe("board", () => {
     ])
   })
 
+  it("groups open cards by category as core does: configured ones in order, others next, none last", () => {
+    const cards = [
+      card({ id: 1, category: "finance" }),
+      card({ id: 2 }),
+      card({ id: 3, category: "Hiring" }),
+      card({ id: 4, category: "Technical" }),
+      card({ id: 5, category: "hiring" }),
+      card({ id: 6, category: "Technical", resolved_at: "2026-11-19T01:00:00Z" }),
+    ]
+    const sections = boardSections(cards, null, null, "category", ["Technical", "Finance", "Legal"])
+    expect(sections.map((s) => [s.heading, s.cards.map((c) => c.id)])).toEqual([
+      ["Technical", [4]],
+      ["Finance", [1]],
+      ["Hiring", [3, 5]],
+      ["No category", [2]],
+      ["Done", [6]],
+    ])
+  })
+
+  it("keys each group stably and uniquely, whichever groups are empty or however a category is named", () => {
+    const keys = (cards: ReturnType<typeof card>[], grouping: "kind" | "category" = "kind") =>
+      boardSections(cards, null, null, grouping).map((s) => s.key)
+    expect(keys([card({ id: 1, kind: "task" }), card({ id: 2, kind: "validate" })])).toEqual(["kind:task", "kind:validate"])
+    expect(keys([card({ id: 2, kind: "validate" })])).toEqual(["kind:validate"])
+    const named = [
+      card({ id: 1, category: "Done" }),
+      card({ id: 2 }),
+      card({ id: 3, category: "No category" }),
+      card({ id: 4, resolved_at: "2026-11-19T01:00:00Z" }),
+    ]
+    expect(keys(named, "category")).toEqual(["category:Done", "category:No category", "none", "done"])
+  })
+
   it("counts open cards that wait on a person, not news", () => {
     const cards = [
       card({ id: 1, kind: "info" }),

@@ -8206,6 +8206,10 @@ impl App {
                 self.open_board_filter_picker();
                 Ok(())
             }
+            "toggle-board-category-view" => {
+                self.toggle_board_category_view();
+                Ok(())
+            }
             "toggle-nerd-font-icons" => {
                 self.toggle_nerd_font_icons();
                 Ok(())

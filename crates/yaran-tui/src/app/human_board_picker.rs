@@ -2,7 +2,8 @@
 //! a task card goes to (the card dialog's Assign), what a card is filed under
 //! (`board-card-category` in the palette), and which category the board pane
 //! shows alone (`filter-board-by-category`). Leaving it without a choice puts
-//! back whatever it was opened over.
+//! back whatever it was opened over. The pane's other view switch, grouping
+//! by category (`toggle-board-category-view`), lives here beside the filter.
 
 use ratatui::prelude::*;
 use ratatui::widgets::{ListItem, Paragraph};
@@ -11,7 +12,7 @@ use yaran_core::human_board::category::category_matches;
 use yaran_core::human_board::same_person;
 
 use super::components::{Hint, PickerList, modal_hint_line};
-use super::human_board::BoardJob;
+use super::human_board::{BoardJob, Grouping};
 use super::human_board_dialog::PAD;
 use super::render::centered_rect_exact;
 use super::{Action, App, BoardPickerPrompt, OverlayMouseLayout, PromptState};
@@ -187,12 +188,7 @@ impl App {
     /// The board's configured categories, or `None` after saying why there
     /// is nothing to pick from.
     fn board_categories(&mut self) -> Option<Vec<String>> {
-        if !self.engine.config.ui.human_board {
-            let palette = self.bindings.label_for(Action::OpenPalette);
-            self.set_info(format!(
-                "The human board is hidden; run toggle-human-board from the palette ({palette}) \
-                 to show it first."
-            ));
+        if self.board_hidden_said() {
             return None;
         }
         let categories = self
@@ -315,6 +311,46 @@ impl App {
             }
         };
         self.human_board.set_category(category);
+        self.set_info(words);
+        self.mark_frame_dirty();
+    }
+
+    /// Whether the board is hidden, after saying so.
+    fn board_hidden_said(&mut self) -> bool {
+        if self.engine.config.ui.human_board {
+            return false;
+        }
+        let palette = self.bindings.label_for(Action::OpenPalette);
+        self.set_info(format!(
+            "The human board is hidden; run toggle-human-board from the palette ({palette}) to \
+             show it first."
+        ));
+        true
+    }
+
+    /// `toggle-board-category-view`: group the board pane's open cards under a
+    /// heading per category, or per kind again. Said out loud, because the
+    /// rows only reshuffle and the kind moves to where the category was.
+    pub(crate) fn toggle_board_category_view(&mut self) {
+        if self.board_hidden_said() {
+            return;
+        }
+        let palette = self.bindings.label_for(Action::OpenPalette);
+        let words = match self.human_board.grouping {
+            Grouping::Kind => {
+                self.human_board.set_grouping(Grouping::Category);
+                format!(
+                    "The board now groups its open cards by category, with the cards of no \
+                     category last, and each card names its kind. Run toggle-board-category-view \
+                     from the palette ({palette}) to group them by kind again."
+                )
+            }
+            Grouping::Category => {
+                self.human_board.set_grouping(Grouping::Kind);
+                "The board groups its open cards by kind again, and each card names its category."
+                    .to_string()
+            }
+        };
         self.set_info(words);
         self.mark_frame_dirty();
     }
