@@ -119,8 +119,9 @@ To read the whole board by subject, switch to the category view: run
 above the list in the browser. The open cards then sit under a heading per category, in the
 order `categories` lists them, then any other category a card carries, then **No category**;
 each card names its kind where it named its category, and done cards stay under **Done**.
-Run or press it again to group by kind. The terminal UI keeps the choice until you quit; the
-browser remembers it on that device. The view works together with the filter.
+Run or press it again to group by kind. The terminal UI keeps the choice until you hide the
+board or quit; the browser remembers it on that device, and groups by kind while nothing on the
+board has a category. The view works together with the filter.
 
 ## Replying from a card
 

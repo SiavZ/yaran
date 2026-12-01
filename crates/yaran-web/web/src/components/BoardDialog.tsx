@@ -172,13 +172,14 @@ function BoardList({
 }) {
   const cards = useMemo(() => view?.cards ?? [], [view])
   const categories = useMemo(() => view?.categories ?? [], [view])
-  const sections = useMemo(
-    () => boardSections(cards, queue, category, grouping, categories),
-    [cards, queue, category, grouping, categories],
-  )
   // A board with no configured categories still groups whatever its cards carry.
   const groupable = categories.length > 0 || cards.some((c) => c.category)
-  const byCategory = grouping === "category"
+  // A remembered choice with nothing to group by falls back to kinds, since the switch is not offered then.
+  const byCategory = groupable && grouping === "category"
+  const sections = useMemo(
+    () => boardSections(cards, queue, category, byCategory ? "category" : "kind", categories),
+    [cards, queue, category, byCategory, categories],
+  )
   const queues: Queue[] =
     view && view.people.length > 0 ? [...view.people, UNASSIGNED, null] : []
   return (
@@ -251,9 +252,8 @@ function BoardList({
               : "Nothing waits on you. Cards agents post show up here."}
           </p>
         ) : null}
-        {sections.map((section, index) => (
-          // By index too: a category may be named like Done or No category.
-          <section key={`${index}:${section.heading}`} className="mb-3">
+        {sections.map((section) => (
+          <section key={section.key} className="mb-3">
             <h3 className="px-2 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
               {section.heading} ({section.cards.length})
             </h3>

@@ -66,6 +66,8 @@ export function defaultQueue(view: Pick<BoardView, "people" | "me">): string | n
 }
 
 export interface BoardSection {
+  /** Stable across polls and unique on the list, so a group emptying above leaves the rest mounted. */
+  key: string
   heading: string
   cards: BoardCard[]
 }
@@ -82,28 +84,29 @@ export function boardSections(
   const open = shown.filter(isOpen)
   const sections: BoardSection[] =
     grouping === "kind"
-      ? KIND_ORDER.map((kind) => ({ heading: HEADINGS[kind], cards: open.filter((c) => c.kind === kind) }))
+      ? KIND_ORDER.map((kind) => ({ key: `kind:${kind}`, heading: HEADINGS[kind], cards: open.filter((c) => c.kind === kind) }))
       : byCategory(open, categories)
-  sections.push({ heading: DONE_HEADING, cards: shown.filter((c) => !isOpen(c)) })
+  sections.push({ key: "done", heading: DONE_HEADING, cards: shown.filter((c) => !isOpen(c)) })
   return sections.filter((s) => s.cards.length > 0)
 }
 
 /** `categories` in order, any other category in order of first appearance, then the cards with none, as core's `by_category`. */
 function byCategory(open: BoardCard[], categories: string[]): BoardSection[] {
-  const sections: BoardSection[] = categories.map((heading) => ({ heading, cards: [] }))
-  const none: BoardSection = { heading: NO_CATEGORY_HEADING, cards: [] }
+  const section = (heading: string): BoardSection => ({ key: `category:${heading}`, heading, cards: [] })
+  const sections: BoardSection[] = categories.map(section)
+  const none: BoardSection = { key: "none", heading: NO_CATEGORY_HEADING, cards: [] }
   for (const card of open) {
     const filed = card.category
     if (!filed) {
       none.cards.push(card)
       continue
     }
-    let section = sections.find((s) => sameCategory(s.heading, filed))
-    if (section === undefined) {
-      section = { heading: filed, cards: [] }
-      sections.push(section)
+    let group = sections.find((s) => sameCategory(s.heading, filed))
+    if (group === undefined) {
+      group = section(filed)
+      sections.push(group)
     }
-    section.cards.push(card)
+    group.cards.push(card)
   }
   return [...sections, none]
 }

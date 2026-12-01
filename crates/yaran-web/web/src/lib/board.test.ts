@@ -96,6 +96,20 @@ describe("board", () => {
     ])
   })
 
+  it("keys each group stably and uniquely, whichever groups are empty or however a category is named", () => {
+    const keys = (cards: ReturnType<typeof card>[], grouping: "kind" | "category" = "kind") =>
+      boardSections(cards, null, null, grouping).map((s) => s.key)
+    expect(keys([card({ id: 1, kind: "task" }), card({ id: 2, kind: "validate" })])).toEqual(["kind:task", "kind:validate"])
+    expect(keys([card({ id: 2, kind: "validate" })])).toEqual(["kind:validate"])
+    const named = [
+      card({ id: 1, category: "Done" }),
+      card({ id: 2 }),
+      card({ id: 3, category: "No category" }),
+      card({ id: 4, resolved_at: "2026-11-19T01:00:00Z" }),
+    ]
+    expect(keys(named, "category")).toEqual(["category:Done", "category:No category", "none", "done"])
+  })
+
   it("counts open cards that wait on a person, not news", () => {
     const cards = [
       card({ id: 1, kind: "info" }),
