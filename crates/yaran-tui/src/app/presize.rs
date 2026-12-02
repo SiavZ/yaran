@@ -145,6 +145,11 @@ impl App {
         self.presize.idle_since = due.is_empty().then_some(now);
         let mut resized = 0;
         for (tab_id, rows, cols) in due {
+            // Re-checked: the sizing helper now resizes a free row too, and a
+            // row may have changed hands since it was queued.
+            if serving && !matches!(self.pty_driver(&tab_id), PtyDriver::Mine) {
+                continue;
+            }
             if self.resize_pty_if_permitted(&tab_id, rows, cols) {
                 resized += 1;
             }

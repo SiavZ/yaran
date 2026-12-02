@@ -143,10 +143,16 @@ use yaran_core::worker::{AgentLaunchKind, AgentLaunchRequest};
 use crate::pty_owners::PtySizeOwners;
 
 /// A PTY subscription: an RAII unsubscribe guard, an initial repaint snapshot,
-/// and the live byte stream the caller forwards. Drop the guard to detach
-/// immediately without waiting for the next PTY output.
+/// the live byte stream the caller forwards, and the `(rows, cols)` the repaint
+/// was drawn for. Drop the guard to detach immediately without waiting for the
+/// next PTY output.
 /// (PTY bytes never travel through the request channel.)
-pub type PtySubscription = (PtyViewerGuard, Vec<u8>, std::sync::mpsc::Receiver<Vec<u8>>);
+pub type PtySubscription = (
+    PtyViewerGuard,
+    Vec<u8>,
+    std::sync::mpsc::Receiver<Vec<u8>>,
+    (u16, u16),
+);
 
 /// Which half of the projects/sessions spine changed since the last tick. The
 /// engine loop fingerprints the projected spine each tick and fires the matching
@@ -3912,7 +3918,7 @@ impl EngineService {
         self.pending.retain_mut(|p| {
             if let Some(client) = engine.providers.get(p.tab_id.as_ref_id()) {
                 if let Some(reply) = p.reply.take() {
-                    let _ = reply.send(Ok(client.subscribe_with_repaint()));
+                    let _ = reply.send(Ok(client.subscribe_with_repaint_and_grid()));
                 }
                 false
             } else if !engine.is_in_flight(&InFlightKey::AgentLaunch(p.tab_id.clone())) {
@@ -5378,7 +5384,7 @@ fn answer<T>(reply: oneshot::Sender<T>, value: T) {
 /// error, never a spawn.
 fn subscribe_terminal(engine: &Engine, terminal_id: &str) -> Result<PtySubscription, String> {
     match engine.companion_terminals.get(terminal_id) {
-        Some(terminal) => Ok(terminal.client.subscribe_with_repaint()),
+        Some(terminal) => Ok(terminal.client.subscribe_with_repaint_and_grid()),
         None => Err("unknown terminal".to_string()),
     }
 }
@@ -5904,7 +5910,7 @@ fn handle_subscribe(
         note_tab_looked_at(engine, last_pr_foregrounded, &tab_id);
     }
     if let Some(client) = engine.providers.get(TabIdRef::new(&tab_id)) {
-        let _ = reply.send(Ok(client.subscribe_with_repaint()));
+        let _ = reply.send(Ok(client.subscribe_with_repaint_and_grid()));
         return;
     }
     // Subscribing force-launches a dormant tab deliberately: it is how selecting

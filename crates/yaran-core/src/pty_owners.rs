@@ -623,6 +623,31 @@ impl PtySizeOwners {
         outcome
     }
 
+    /// Stamp a resize of `pty_id` when NOBODY holds its row, without claiming
+    /// it, and return the seq to apply it at; `None` while anyone holds it.
+    ///
+    /// For a surface that draws a pane it holds no claim on: a free child
+    /// follows that pane instead of keeping a stale grid until somebody types,
+    /// and the first device to size or type into the row still claims it,
+    /// with a newer seq that wins the apply order.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the owners lock is poisoned by an earlier panic while it was held.
+    pub fn stamp_resize_if_free(&self, pty_id: &str) -> Option<u64> {
+        let mut owners = self
+            .owners
+            .lock()
+            .expect("the pty owners lock is not poisoned");
+        let row = owners.row_for(pty_id);
+        if owners.map.contains_key(&row) {
+            return None;
+        }
+        let seq = owners.grid_seq.entry(pty_id.to_string()).or_insert(0);
+        *seq += 1;
+        Some(*seq)
+    }
+
     /// Hand `pty_id` to `conn_id` unconditionally and report the handover epoch
     /// (`None` when it already owned it). A thin spelling of
     /// [`Self::claim_for_resize`] with a take-over and nothing to resize, so
