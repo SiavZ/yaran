@@ -2120,14 +2120,36 @@ impl PtyClient {
     pub fn subscribe_with_repaint(
         &self,
     ) -> (PtyViewerGuard, Vec<u8>, std::sync::mpsc::Receiver<Vec<u8>>) {
+        let (guard, repaint, rx, _) = self.subscribe_with_repaint_and_grid();
+        (guard, repaint, rx)
+    }
+
+    /// [`Self::subscribe_with_repaint`], also returning the `(rows, cols)` the
+    /// repaint was drawn for, read under the same lock. A repaint is absolute
+    /// cursor addressing for that grid, so a client must parse it at exactly
+    /// that size; a resize landing a moment later would otherwise go unnoticed.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the terminal or subscribers lock is poisoned by an earlier panic while it was
+    /// held.
+    pub fn subscribe_with_repaint_and_grid(
+        &self,
+    ) -> (
+        PtyViewerGuard,
+        Vec<u8>,
+        std::sync::mpsc::Receiver<Vec<u8>>,
+        (u16, u16),
+    ) {
         let mut terminal = self.terminal.lock().expect("terminal mutex poisoned");
         // Order within the lock is immaterial (the reader cannot run either step
         // while we hold it), so keep registering first: the receiver exists before
         // anything is read off the grid.
         let (guard, rx) = self.subscribe();
         let repaint = terminal.reconnect_repaint();
+        let grid = (terminal.rows, terminal.cols);
         drop(terminal);
-        (guard, repaint, rx)
+        (guard, repaint, rx, grid)
     }
 
     /// Fill `target` with the current terminal viewport, reusing its `cells`

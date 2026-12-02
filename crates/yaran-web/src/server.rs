@@ -2443,22 +2443,13 @@ async fn handle_pty_socket(
 
     // Bind the guard for the socket's full lifetime. Dropping it when this
     // function returns removes the subscriber immediately on disconnect.
-    let Some((_viewer_guard, repaint, rx)) =
-        subscribe_or_close(&engine, &target, viewed, &sink, peer_ip).await
+    let sizes = (&*pty_size_owners, &*pty_grid_bus, conn_id);
+    let Some(((_viewer_guard, repaint, rx), (handshake, grid_changes))) =
+        subscribe_with_fitting_replay(&engine, &target, viewed, &sink, peer_ip, sizes).await
     else {
-        // The console's count is decremented by `_client_count_guard` above,
-        // on this return like any other; saying so again here would count
-        // this socket out twice.
+        // `_client_count_guard` above counts this socket out; never twice.
         return;
     };
-    let (handshake, grid_changes) = read_pty_handshake(
-        &engine,
-        &pty_size_owners,
-        &pty_grid_bus,
-        target.pty_id(),
-        conn_id,
-    )
-    .await;
     let handshake_grid_seq = handshake.grid_seq;
     // Read ONCE per socket, before the two sends it bounds, so both halves of an
     // attach share one deadline even if a reload lands between them.
@@ -2653,6 +2644,62 @@ async fn read_pty_handshake(
         },
         grid_changes,
     )
+}
+
+/// Subscribe and read the handshake, taking the replay again while it was drawn
+/// at a grid the handshake no longer names. The client parses the replay at the
+/// handshake's grid, so a resize landing between the two (a host resize of a
+/// row nobody holds, a browser's first fit) would otherwise lay the replay out
+/// at the wrong size for good. `None` when the subscribe failed and the socket
+/// was closed.
+async fn subscribe_with_fitting_replay(
+    engine: &EngineHandle,
+    target: &PtyTarget,
+    viewed: crate::engine_actor::PaneVisibility,
+    sink: &SharedSink,
+    peer_ip: IpAddr,
+    (owners, grid_bus, conn_id): (&PtySizeOwners, &crate::pty_sizes::PtyGridBus, u64),
+) -> Option<(
+    (
+        yaran_core::pty::PtyViewerGuard,
+        Vec<u8>,
+        std::sync::mpsc::Receiver<Vec<u8>>,
+    ),
+    (
+        PtyHandshake,
+        tokio::sync::broadcast::Receiver<crate::pty_sizes::PtyGridChange>,
+    ),
+)> {
+    // The superseded subscription's guard, held until its successor exists so
+    // the pty never counts this socket out in between.
+    let mut superseded = None;
+    for attempt in 1..=REPLAY_GRID_ATTEMPTS {
+        let (viewer_guard, repaint, rx, replay_grid) =
+            subscribe_or_close(engine, target, viewed, sink, peer_ip).await?;
+        let opening = read_pty_handshake(engine, owners, grid_bus, target.pty_id(), conn_id).await;
+        if replay_fits_handshake(replay_grid, opening.0.grid) || attempt == REPLAY_GRID_ATTEMPTS {
+            drop(superseded);
+            return Some(((viewer_guard, repaint, rx), opening));
+        }
+        yaran_core::logger::debug(&format!(
+            "pty {} was resized while its replay was taken; taking it again",
+            target.pty_id()
+        ));
+        superseded = Some(viewer_guard);
+    }
+    unreachable!("the last attempt always returns")
+}
+
+/// How many times an attach takes its replay before it settles for one drawn at
+/// a grid the handshake no longer names; only a pty resized continuously while
+/// it attaches gets that far.
+const REPLAY_GRID_ATTEMPTS: u32 = 3;
+
+/// Whether a replay drawn at `replay_grid` may be sent under a handshake naming
+/// `handshake_grid`. A handshake that names no grid authorizes no re-grid on the
+/// client, so any replay fits it.
+fn replay_fits_handshake(replay_grid: (u16, u16), handshake_grid: Option<(u16, u16)>) -> bool {
+    handshake_grid.is_none_or(|grid| grid == replay_grid)
 }
 
 /// What a terminal socket's `connected` handshake carries.
@@ -5004,6 +5051,24 @@ struct ClientCountGuard {
 impl Drop for ClientCountGuard {
     fn drop(&mut self) {
         self.console.client_disconnected(self.peer_ip);
+    }
+}
+
+#[cfg(test)]
+mod replay_grid_tests {
+    use super::replay_fits_handshake;
+
+    #[test]
+    fn a_replay_fits_only_the_grid_it_was_drawn_at() {
+        assert!(replay_fits_handshake((40, 120), Some((40, 120))));
+        assert!(
+            !replay_fits_handshake((40, 120), Some((30, 80))),
+            "a pty resized after its replay was taken must be taken again"
+        );
+        assert!(
+            replay_fits_handshake((40, 120), None),
+            "a handshake naming no grid re-grids nothing on the client"
+        );
     }
 }
 

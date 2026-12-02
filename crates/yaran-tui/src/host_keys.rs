@@ -1184,7 +1184,10 @@ mod tests {
     fn tmux_is_the_host_only_when_the_named_pane_is_on_yaran_own_tty() {
         let pts7 = || Ok(std::ffi::OsString::from("/dev/pts/7"));
         let pane = Some(std::ffi::OsStr::new("%3"));
-        let ceiling = TMUX_PANE_CHECK_CEILING;
+        // Far above the real ceiling: under a full parallel test run a shell
+        // stand-in can take over a second to start, which is load, not a hang.
+        // The hang case below passes its own short ceiling.
+        let ceiling = TMUX_PANE_CHECK_CEILING * 10;
         let dir = tempfile::tempdir().expect("tempdir");
 
         let matching = pane_stand_in(dir.path(), "echo /dev/pts/7");

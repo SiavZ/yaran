@@ -36,6 +36,9 @@
 //! auto-reopen sweep. Which start is which is [`BackgroundServerStart`],
 //! carried from the command to the pre-flight's landing with the start's
 //! status op.
+//!
+//! A row nobody holds is still RESIZED to this pane, without a claim, so a
+//! host resize (a tmux reattach) reaches it before anybody types.
 
 use yaran_core::background_serve::{PtyOwnershipEvent, TUI_DEVICE_LABEL, TuiOwnership};
 use yaran_core::pty_owners::{HolderChange, StampedGrid};
@@ -290,7 +293,8 @@ impl App {
     /// Returns whether the caller may record its resize dedupe, which is always:
     /// a grid that was only recorded is applied by the registry the moment this
     /// surface types into the row, so asking again every frame would add
-    /// nothing. It never claims a free row; see the module docs.
+    /// nothing. It never claims a free row, but a free row is resized to this
+    /// pane, so it never sits at a stale grid; see the module docs.
     pub(crate) fn resize_pty_if_permitted(&mut self, pty_id: &str, rows: u16, cols: u16) -> bool {
         // The grid the child will really get, which is the one to announce.
         let (rows, cols) = yaran_core::pty::bounded_grid(rows, cols);
@@ -304,19 +308,24 @@ impl App {
         };
         seat.owners
             .note_desired_grid(pty_id, seat.conn_id, rows, cols, Some(TUI_DEVICE_LABEL));
-        if !seat.owners.is_owner(pty_id, seat.conn_id) {
-            return true;
-        }
-        let outcome = seat.owners.claim_for_resize(
-            pty_id,
-            seat.conn_id,
-            yaran_core::pty_owners::ResizeIntent::Plain,
-            Some(TUI_DEVICE_LABEL),
-            |_| {},
-        );
-        // Reachable unset only as a race: another device took the row between
-        // the check above and this claim. The grid is recorded either way.
-        if let Some(seq) = outcome.seq {
+        let seq = if seat.owners.is_owner(pty_id, seat.conn_id) {
+            // Unset only as a race: another device took the row between the
+            // check above and this claim. The grid is recorded either way.
+            seat.owners
+                .claim_for_resize(
+                    pty_id,
+                    seat.conn_id,
+                    yaran_core::pty_owners::ResizeIntent::Plain,
+                    Some(TUI_DEVICE_LABEL),
+                    |_| {},
+                )
+                .seq
+        } else {
+            // A row nobody holds follows this pane (a host resize, a tmux
+            // reattach) without being claimed, so drawing still claims nothing.
+            seat.owners.stamp_resize_if_free(pty_id)
+        };
+        if let Some(seq) = seq {
             let grid = StampedGrid {
                 pty_id: pty_id.to_string(),
                 rows,
@@ -775,6 +784,41 @@ mod tests {
         assert!(
             seat.owners.is_owner("session-1-slot", browser),
             "and its plain attach claims the pty nobody was driving"
+        );
+    }
+
+    /// A free pty follows this pane through a host resize (a VS Code reload
+    /// reattaching tmux) without being claimed; before, it kept its old grid
+    /// until somebody typed into it.
+    #[test]
+    fn a_free_pty_follows_a_host_resize_without_being_claimed() {
+        let (mut app, _recorded, seat) = app_with_a_live_pty();
+        let grid = |app: &App| {
+            app.engine
+                .providers
+                .get(TabIdRef::new("session-1-slot"))
+                .and_then(yaran_core::pty::PtyClient::grid_size)
+        };
+
+        let _ = render_rows(&mut app, 160, 40);
+        let first = grid(&app);
+        assert_ne!(first, Some((10, 10)), "the free child is sized to the pane");
+        let _ = render_rows(&mut app, 120, 30);
+        assert_ne!(grid(&app), first, "and follows the host resize");
+        assert_eq!(app.pty_driver("session-1-slot"), PtyDriver::Free);
+
+        let browser = seat.owners.next_conn_id();
+        let claim = seat.owners.claim_for_resize(
+            "session-1-slot",
+            browser,
+            yaran_core::pty_owners::ResizeIntent::Plain,
+            Some(REAL_CHROME_UA),
+            |_| {},
+        );
+        assert!(claim.apply, "a browser still claims the row it attaches to");
+        assert!(
+            claim.seq > Some(seat.owners.applied_grid_seq("session-1-slot")),
+            "and its grid outranks the one this surface applied"
         );
     }
 
