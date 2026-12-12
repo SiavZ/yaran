@@ -1,6 +1,7 @@
 import { PanelRightOpen } from "lucide-react"
 
 import { AppMenu } from "@/components/AppMenu"
+import { BoardHubButton } from "@/components/BoardHubButton"
 import { MacroPopover } from "@/components/MacroPopover"
 import { readStackMemory } from "@/lib/stackMemory"
 import { PaneMenu } from "@/components/PaneMenu"
@@ -221,6 +222,7 @@ export function InsetHeader() {
             </Button>
           </SimpleTooltip>
         )}
+        <BoardHubButton size="desktop" />
         <AppMenu />
       </div>
     </header>

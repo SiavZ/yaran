@@ -1,5 +1,5 @@
 // How many human-board cards wait on the person running this yaran, for the
-// phone hub's Tasks for Human button. Their own queue when the board has
+// header's Tasks for Human button. Their own queue when the board has
 // people (`[board] me`), every card otherwise; news waits on nobody.
 
 import { useEffect, useState } from "react"
@@ -7,7 +7,7 @@ import { useEffect, useState } from "react"
 import { defaultQueue, waitingCount } from "./board"
 import { boardApi } from "./boardApi"
 
-// shortcut: re-read while the hub is visible, because nothing on the events
+// shortcut: re-read while the header is visible, because nothing on the events
 // socket says the board changed; push a board-changed event if this ever costs
 // too much.
 export const BOARD_WAITING_POLL_MS = 15_000

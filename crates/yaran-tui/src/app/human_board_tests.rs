@@ -129,7 +129,7 @@ fn rows_group_open_cards_by_kind_then_show_recent_done() {
         .iter()
         .filter_map(|row| match row {
             BoardRow::Heading { kind, .. } => Some(*kind),
-            BoardRow::Card { .. } => None,
+            BoardRow::Category { .. } | BoardRow::Card { .. } => None,
         })
         .collect();
     assert_eq!(
@@ -152,6 +152,9 @@ fn rows_group_open_cards_by_kind_then_show_recent_done() {
         }
     );
 }
+
+#[path = "human_board_category_tests.rs"]
+mod categories;
 
 #[test]
 fn an_empty_board_has_no_rows() {

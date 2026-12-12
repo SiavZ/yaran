@@ -1157,6 +1157,7 @@ pub(super) mod tests {
                 PromptState::AssignBoardCard(crate::app::AssignBoardCardPrompt {
                     card: Box::new(yaran_core::human_board::Card {
                         id: yaran_core::human_board::CardId::plain(14),
+                        category: None,
                         assignee: Some("Sam".to_string()),
                         kind: yaran_core::human_board::CardKind::Task,
                         priority: yaran_core::human_board::Priority::Normal,
@@ -1408,6 +1409,7 @@ pub(super) mod tests {
                 PromptState::HumanBoardCard {
                     card: Box::new(yaran_core::human_board::Card {
                         id: yaran_core::human_board::CardId::plain(12),
+                        category: None,
                         assignee: None,
                         kind: yaran_core::human_board::CardKind::Validate,
                         priority: yaran_core::human_board::Priority::High,
@@ -1437,6 +1439,7 @@ pub(super) mod tests {
                 PromptState::HumanBoardCard {
                     card: Box::new(yaran_core::human_board::Card {
                         id: yaran_core::human_board::CardId::plain(13),
+                        category: None,
                         assignee: None,
                         kind: yaran_core::human_board::CardKind::Confirm,
                         priority: yaran_core::human_board::Priority::Normal,

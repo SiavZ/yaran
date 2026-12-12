@@ -54,6 +54,11 @@ vi.stubGlobal(
     dispatchEvent: () => false,
   })),
 )
+vi.stubGlobal("localStorage", {
+  getItem: () => null,
+  setItem: vi.fn(),
+  removeItem: vi.fn(),
+})
 const { BoardDialog } = await import("./BoardDialog")
 
 function card(over: Partial<BoardCard> & { id: number }): BoardCard {
@@ -124,6 +129,32 @@ describe("BoardDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: /^All/ }))
     expect(screen.getByText("Check the phone page")).toBeTruthy()
     expect(screen.getByText("Validation (1)")).toBeTruthy()
+  })
+
+  it("separates categories within each kind and keeps uncategorized cards and Done reachable", async () => {
+    api.get.mockResolvedValue(board([
+      card({ id: 1, title: "First technical", category: " Technical " }),
+      card({ id: 2, title: "Approve security", category: "Security" }),
+      card({ id: 3, title: "Second technical", category: "technical" }),
+      card({ id: 4, title: "No category", category: " \n " }),
+      card({ id: 5, kind: "validate", title: "Check the fix" }),
+      card({ id: 6, title: "Already shipped", category: "Old category", resolved_at: "2026-11-20T00:00:00Z" }),
+      card({ id: 7, title: "Other person's task", category: "Private group", assignee: "Alex" }),
+    ]))
+    render(<BoardDialog />)
+
+    await screen.findByText("Approve security")
+    expect(screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toEqual([
+      "Security (1)", "Technical (2)", "Uncategorized (1)",
+    ])
+    expect(screen.getByText("Tasks for you (4)")).toBeTruthy()
+    expect(screen.getByText("Validation (1)")).toBeTruthy()
+    expect(screen.getByText("Done (1)")).toBeTruthy()
+    expect(screen.queryByText(/Old category|Private group/)).toBeNull()
+    const technical = screen.getByText("Technical (2)").parentElement!
+    expect(technical.textContent!.indexOf("First technical")).toBeLessThan(technical.textContent!.indexOf("Second technical"))
+    fireEvent.click(screen.getByText("No category"))
+    expect(screen.getByRole("button", { name: /Mark done/ })).toBeTruthy()
   })
 
   it("marks a card done from its view when the reply box is empty", async () => {

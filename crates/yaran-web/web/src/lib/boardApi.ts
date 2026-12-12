@@ -18,6 +18,7 @@ export interface BoardCard {
   /** A number, or a prefixed string such as `"G-5"` on a shared board. */
   id: number | string
   kind: CardKind
+  category?: string | null
   /** Absent for the ordinary queue. */
   priority?: CardPriority
   assignee?: string

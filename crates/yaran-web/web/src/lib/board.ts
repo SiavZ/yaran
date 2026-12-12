@@ -51,6 +51,26 @@ export function boardSections(cards: BoardCard[], queue: string | null): BoardSe
   return sections.filter((s) => s.cards.length > 0)
 }
 
+/** Categories within one kind; keep the server's urgency/date order inside each. */
+export function boardCategories(cards: BoardCard[]): { category: string | null; cards: BoardCard[] }[] {
+  const groups = new Map<string, { category: string | null; cards: BoardCard[] }>()
+  for (const card of cards) {
+    const category = card.category?.replace(/\s+/g, " ").trim() || null
+    const key = category?.toLowerCase() ?? ""
+    const group = groups.get(key)
+    if (group) group.cards.push(card)
+    else groups.set(key, { category, cards: [card] })
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => {
+      if (a === b) return 0
+      if (a === "") return 1
+      if (b === "") return -1
+      return a < b ? -1 : 1
+    })
+    .map(([, group]) => group)
+}
+
 /** How many open cards in `queue` wait on a person (news waits on nobody). */
 export function waitingCount(cards: BoardCard[], queue: string | null): number {
   return cards.filter((c) => isOpen(c) && c.kind !== "info" && inQueue(c, queue)).length

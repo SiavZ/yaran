@@ -52,6 +52,7 @@ pub use id::CardId;
 pub use settings::BoardSettings;
 pub use store::{BoardSnapshot, BoardStore, BoardWatcher};
 
+mod category;
 mod summary;
 pub use summary::CardSummary;
 
@@ -314,6 +315,9 @@ pub struct Card {
     /// unique per (ticket, kind, assignee): posting again updates it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ticket: Option<String>,
+    /// An optional topic grouping from the card's note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
     /// The card's one-line ask.
     pub title: String,
     /// What the poster said beyond the title.
@@ -703,6 +707,7 @@ impl Board {
             priority: card.priority.unwrap_or_default(),
             assignee,
             ticket,
+            category: None,
             title,
             detail,
             summary: None,

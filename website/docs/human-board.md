@@ -38,6 +38,10 @@ Open cards are grouped by what they ask of you, in this order:
 | Confirmation needed | `confirm` | an agent is waiting for a yes or no |
 | What happened | `info` | news for the record; nothing is asked |
 
+When shared-board notes carry a `category` property, each group separates those categories
+alphabetically, ignoring case, with **Uncategorized** last. Within a category, priority
+and recency still decide the card order. A group with no named categories stays flat.
+
 Each row shows the ticket (or the card number), the title, and how long ago it changed.
 The last few cards you marked done follow under **Done**, so a slip of the key is easy to
 undo. The title counts how many cards are waiting on you.
@@ -123,15 +127,19 @@ handed over; news, validations and confirmations stay with whoever they were pos
 
 ## In the browser and on your phone
 
-The web UI shows the same board under **Tasks for Human…** in the app menu (the cog on a
-computer, the menu on the phone's agent list), whether or not `[ui] human_board` is on.
+The web UI's top bar has a **Tasks for Human** button beside **Settings**, with a count of
+cards waiting on you. The same board is also under **Tasks for Human…** in the app menu
+(the cog on a computer, the menu on the phone's agent list), whether or not
+`[ui] human_board` is on.
+On a narrower desktop window the header button keeps its clipboard icon and count;
+hover or focus it to see its name.
 The board opens on your own queue, with a button per person and **All** when the board has
 people, and the cards grouped as above. It reads the board again every few seconds while
 it is open.
 
 On a phone, the agent list's header also carries a **Tasks for Human** button showing how
-many cards wait on you. The count is read again every 15 seconds while the list is on
-screen.
+many cards wait on you. On both surfaces the count is read again every 15 seconds while
+the header is on screen and the page is visible.
 
 Open a card to read it and its conversation, then:
 
@@ -340,6 +348,3 @@ agents posting at once never lose a card. Resolved cards are kept as history (th
 and yaran leaves the file alone rather than overwriting cards nobody has read. In a shared
 folder a note yaran cannot read is left exactly as it is, the rest of the board still loads,
 and the board's bottom edge counts the unreadable notes (`yaran board list` names them).
-
-> [!NOTE]
-> The board is shown in the terminal UI only. The web UI does not show it yet.

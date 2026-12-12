@@ -6862,6 +6862,20 @@ impl App {
                         Span::styled(count, Style::default().fg(tone)),
                     ])
                 }
+                BoardRow::Category { name, count } => {
+                    self.mouse_layout.board_row_to_slot.push(None);
+                    let count = format!(" {count}");
+                    Line::from(vec![
+                        Span::styled(
+                            fit_width(
+                                &format!("  {name}"),
+                                width.saturating_sub(display_width(&count)),
+                            ),
+                            Style::default().fg(self.theme.hint_desc_fg),
+                        ),
+                        Span::styled(count, dim),
+                    ])
+                }
                 BoardRow::Card { id, slot } => {
                     self.mouse_layout.board_row_to_slot.push(Some(*slot));
                     let Some(card) = board.card(id) else {

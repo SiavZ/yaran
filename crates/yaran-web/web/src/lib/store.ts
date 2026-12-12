@@ -104,6 +104,7 @@
  * ├── src/components/AuthBanners.tsx
  * ├── src/components/BoardDialog.test.tsx
  * ├── src/components/BoardDialog.tsx
+ * ├── src/components/BoardHubButton.test.tsx
  * ├── src/components/BoardHubButton.tsx
  * ├── src/components/ChangeBaseBranchDialog.test.tsx
  * ├── src/components/ChangeBaseBranchDialog.tsx

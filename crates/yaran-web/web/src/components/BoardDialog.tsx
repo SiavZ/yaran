@@ -30,8 +30,10 @@ import {
 import { InlineCode } from "@yaran/ui-kit/inline-code"
 import { cn } from "@yaran/ui-kit/cn"
 import {
+  DONE_HEADING,
   PRIORITIES,
   assignable,
+  boardCategories,
   boardSections,
   defaultQueue,
   isOpen,
@@ -161,17 +163,13 @@ function BoardList({
           Agents post here with <InlineCode>yaran board post</InlineCode>.
         </DialogDescription>
       </DialogHeader>
-
       {failure !== null ? (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
           Could not read the board: {failure}
         </p>
       ) : null}
-
       {queues.length > 0 ? (
-        // One button per person's queue, then every card. A plain button row
-        // rather than tabs: the list below is the same list, narrowed.
         <div role="group" aria-label="Queue" className="flex flex-wrap gap-2">
           {queues.map((q) => (
             <Button
@@ -188,29 +186,42 @@ function BoardList({
           ))}
         </div>
       ) : null}
-
       <div className="max-h-[60vh] overflow-y-auto pr-2 [scrollbar-gutter:stable]">
         {view !== null && sections.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
             Nothing waits on you. Cards agents post show up here.
           </p>
         ) : null}
-        {sections.map((section) => (
-          <section key={section.heading} className="mb-3">
-            <h3 className="px-2 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-              {section.heading} ({section.cards.length})
-            </h3>
-            <ul className="flex flex-col gap-1">
-              {section.cards.map((c) => (
-                <li key={String(c.id)}>
-                  <CardRow card={c} showAssignee={queue === null && queues.length > 0} onOpen={onOpen} />
-                </li>
+        {sections.map((section) => {
+          const categories = section.heading === DONE_HEADING
+            ? [{ category: null, cards: section.cards }]
+            : boardCategories(section.cards)
+          const showCategories = categories.some((group) => group.category !== null)
+          return (
+            <section key={section.heading} className="mb-3">
+              <h3 className="px-2 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                {section.heading} ({section.cards.length})
+              </h3>
+              {categories.map((group) => (
+                <div key={group.category ?? ""}>
+                  {showCategories ? (
+                    <h4 className="px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">
+                      {group.category ?? "Uncategorized"} ({group.cards.length})
+                    </h4>
+                  ) : null}
+                  <ul className="flex flex-col gap-1">
+                    {group.cards.map((c) => (
+                      <li key={String(c.id)}>
+                        <CardRow card={c} showAssignee={queue === null && queues.length > 0} onOpen={onOpen} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
-          </section>
-        ))}
+            </section>
+          )
+        })}
       </div>
-
       <DialogFooter>
         <Button variant="outline" autoFocus onClick={closeBoard}>
           Done
@@ -274,7 +285,6 @@ function CardView({
   const [reply, setReply] = useState("")
   const [busy, setBusy] = useState(false)
   const open = isOpen(card)
-
   async function act(work: () => Promise<Notice>) {
     setBusy(true)
     try {
@@ -286,7 +296,6 @@ function CardView({
       setBusy(false)
     }
   }
-
   const send = (done: boolean) =>
     act(async () => {
       const text = reply.trim()
@@ -308,7 +317,6 @@ function CardView({
       await boardApi.reopen(card.id)
       return prose`Card ${chip(card.label)} is open again.`
     })
-
   const setPriority = (priority: CardPriority) =>
     act(async () => {
       const { changed } = await boardApi.priority(card.id, priority)

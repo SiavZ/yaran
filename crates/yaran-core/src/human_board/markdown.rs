@@ -42,8 +42,8 @@ use jiff::tz::TimeZone;
 use super::id::CardId;
 use super::{
     Card, CardKind, CardSummary, MAX_DETAIL_CHARS, MAX_FROM_CHARS, MAX_MESSAGE_CHARS,
-    MAX_NOTE_CHARS, MAX_THREAD_MESSAGES, Message, Priority, clean_line, clean_text,
-    normalize_ticket,
+    MAX_NOTE_CHARS, MAX_THREAD_MESSAGES, MAX_TITLE_CHARS, Message, Priority, clean_line,
+    clean_text, normalize_ticket,
 };
 
 use crate::timefmt::Rfc3339;
@@ -77,6 +77,7 @@ pub fn render(card: &Card) -> String {
     text(&mut out, "assignee", card.assignee.as_deref());
     text(&mut out, "title", Some(&card.title));
     text(&mut out, "ticket", card.ticket.as_deref());
+    text(&mut out, "category", card.category.as_deref());
     text(&mut out, "from", card.from.as_deref());
     if let Some(summary) = &card.summary {
         text(&mut out, "summary", Some(&summary.text));
@@ -290,6 +291,7 @@ pub fn parse(text: &str, file_stem: &str, modified: Timestamp) -> Result<Option<
         ticket: props
             .get("ticket")
             .and_then(|ticket| normalize_ticket(ticket)),
+        category: text_prop("category", MAX_TITLE_CHARS, clean_line),
         title,
         origin: text_prop("origin", MAX_FROM_CHARS, clean_line),
         assigned_by: text_prop("assigned_by", MAX_FROM_CHARS, clean_line),
@@ -693,6 +695,7 @@ mod tests {
             priority: Priority::High,
             assignee: Some("Sam".to_string()),
             ticket: Some("4812".to_string()),
+            category: None,
             title: "Check the \"signup\" page: it moved".to_string(),
             detail: Some("Line one.\n\n- a list item\n---\nnot a property block".to_string()),
             summary: None,

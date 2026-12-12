@@ -131,50 +131,15 @@ pub(crate) enum BoardRow {
         kind: Option<CardKind>,
         count: usize,
     },
+    /// A named category within a kind; never selectable.
+    Category { name: String, count: usize },
     /// A card, by id. `slot` is its index among the selectable cards.
     Card { id: CardId, slot: usize },
 }
 
-/// The cards `view` shows as rows, and the selectable card ids in the same
-/// order. Open cards come grouped by kind in the board's column order; the
-/// most recently resolved follow under "Done".
-pub(crate) fn board_rows(board: &Board, view: &Audience<'_>) -> (Vec<BoardRow>, Vec<CardId>) {
-    let open = board.open_cards_in(view);
-    let done = board.recently_resolved_in(view, RECENT_DONE);
-    let mut rows = Vec::new();
-    let mut slots = Vec::new();
-    for kind in CardKind::ALL {
-        let cards: Vec<&Card> = open.iter().copied().filter(|c| c.kind == kind).collect();
-        if cards.is_empty() {
-            continue;
-        }
-        rows.push(BoardRow::Heading {
-            kind: Some(kind),
-            count: cards.len(),
-        });
-        for card in cards {
-            rows.push(BoardRow::Card {
-                id: card.id.clone(),
-                slot: slots.len(),
-            });
-            slots.push(card.id.clone());
-        }
-    }
-    if !done.is_empty() {
-        rows.push(BoardRow::Heading {
-            kind: None,
-            count: done.len(),
-        });
-        for card in done {
-            rows.push(BoardRow::Card {
-                id: card.id.clone(),
-                slot: slots.len(),
-            });
-            slots.push(card.id.clone());
-        }
-    }
-    (rows, slots)
-}
+#[path = "human_board_rows.rs"]
+mod rows;
+pub(crate) use rows::board_rows;
 
 /// What a mark-done or reopen worker was asked to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
