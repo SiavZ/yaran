@@ -306,6 +306,7 @@ fn an_unreadable_board_keeps_no_selection_and_announces_nothing() {
 #[test]
 fn the_board_fills_the_column_and_changes_is_a_tab_beside_it() {
     let mut app = board_app(Some(sample_board()));
+    app.human_board.set_grouping(Grouping::Kind);
     app.engine.staged_files = vec![staged_file("a.rs"), staged_file("b.rs")];
     assert_eq!(app.right_lower(), RightLower::Board);
     let text = screen(&mut app);
@@ -1266,6 +1267,7 @@ fn each_person_has_a_tab_and_the_column_opens_on_mine() {
 #[test]
 fn the_unassigned_tab_holds_the_cards_nobody_has_taken() {
     let mut app = team_app();
+    app.human_board.set_grouping(Grouping::Kind);
     app.show_right_tab(RightTab::Unassigned);
     let text = screen(&mut app);
     assert!(text.contains("Unassigned tasks"), "{text}");

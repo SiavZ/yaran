@@ -168,7 +168,7 @@ fn the_board_s_words_name_the_unassigned_queue_and_no_category() {
 }
 
 #[test]
-fn the_category_view_groups_open_cards_by_category_and_names_each_kind() {
+fn the_board_defaults_to_category_groups_and_names_each_kind() {
     let mut board = sample_board();
     board
         .set_category(CardId::plain(3), Some("Finance"), at(6))
@@ -177,13 +177,7 @@ fn the_category_view_groups_open_cards_by_category_and_names_each_kind() {
         .set_category(CardId::plain(4), Some("Technical"), at(6))
         .unwrap();
     let mut app = board_app(Some(board));
-    app.execute_command("toggle-board-category-view").unwrap();
     assert_eq!(app.human_board.grouping, Grouping::Category);
-    assert!(
-        latest_status(&app).contains("groups its open cards by category"),
-        "{}",
-        latest_status(&app)
-    );
 
     let (rows, slots) = app.human_board.rows(app.human_board.readable().unwrap());
     let headings: Vec<Option<&str>> = rows
@@ -208,11 +202,15 @@ fn the_category_view_groups_open_cards_by_category_and_names_each_kind() {
     assert!(latest_status(&app).contains("by kind again"));
     assert!(screen(&mut app).contains("Tasks for you"));
 
+    app.execute_command("toggle-board-category-view").unwrap();
+    assert_eq!(app.human_board.grouping, Grouping::Category);
+    assert!(screen(&mut app).contains(" Technical 1"));
+
     app.engine.config.ui.human_board = false;
     app.execute_command("toggle-board-category-view").unwrap();
     assert_eq!(
         app.human_board.grouping,
-        Grouping::Kind,
+        Grouping::Category,
         "a hidden board stays as it was"
     );
     assert!(latest_status(&app).contains("board is hidden"));

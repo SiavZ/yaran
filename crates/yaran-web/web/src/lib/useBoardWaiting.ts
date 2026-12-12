@@ -1,5 +1,5 @@
 // How many human-board cards wait on the person running this yaran, for the
-// phone hub's Tasks for Human button: their own queue when the board has people
+// header's Tasks for Human button: their own queue when the board has people
 // (`[board] me`), every card otherwise. A card nobody has taken is in no
 // person's queue, so it does not count; news waits on nobody.
 

@@ -71,9 +71,9 @@ pub(crate) const NO_CATEGORY_HEADING: &str = "No category";
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Grouping {
     /// A heading per kind, in the board's column order.
-    #[default]
     Kind,
     /// A heading per category, as [`yaran_core::human_board::category::by_category`] orders them.
+    #[default]
     Category,
 }
 

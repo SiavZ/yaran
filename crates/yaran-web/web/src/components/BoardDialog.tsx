@@ -43,13 +43,13 @@ const BOARD_POLL_MS = 3000
 
 // The list's grouping is a view choice remembered per device, unlike the queue
 // and the filter, which start over each time. Storage that is missing or throws
-// (private mode) reads as by kind, and a write that fails switches this visit only.
+// (private mode) reads as by category, and a write that fails switches this visit only.
 const GROUPING_KEY = "yaran:board-grouping"
 function readGrouping(): Grouping {
   try {
-    return localStorage.getItem(GROUPING_KEY) === "category" ? "category" : "kind"
+    return localStorage.getItem(GROUPING_KEY) === "kind" ? "kind" : "category"
   } catch {
-    return "kind"
+    return "category"
   }
 }
 function writeGrouping(grouping: Grouping): void {

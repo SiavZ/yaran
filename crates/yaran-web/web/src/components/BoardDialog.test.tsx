@@ -112,6 +112,7 @@ describe("BoardDialog", () => {
   })
 
   it("opens on my queue, keeps unassigned cards under Unassigned, and All shows every queue", async () => {
+    localStorage.setItem("yaran:board-grouping", "kind")
     api.get.mockResolvedValue(
       board([
         card({ id: 1, title: "Approve the terms" }),
@@ -178,7 +179,7 @@ describe("BoardDialog", () => {
     expect(screen.queryByText("Renew the domain")).toBeNull()
   })
 
-  it("groups the list by category, names each row's kind, and remembers it on this device", async () => {
+  it("defaults to category groups and remembers explicit kind and category choices", async () => {
     api.get.mockResolvedValue(
       board([
         card({ id: 1, title: "Renew the domain", category: "Finance" }),
@@ -188,17 +189,21 @@ describe("BoardDialog", () => {
     )
     render(<BoardDialog />)
     await screen.findByText("Pick a date")
-    fireEvent.click(screen.getByRole("button", { name: "By category" }))
     expect(screen.getByRole("button", { name: "By category" }).getAttribute("aria-pressed")).toBe("true")
     const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)
     expect(headings).toEqual(["Technical (1)", "Finance (1)", "No category (1)"])
     expect(screen.getByText("validate")).toBeTruthy()
 
+    fireEvent.click(screen.getByRole("button", { name: "By category" }))
+    expect(screen.getByText("Tasks for you (2)")).toBeTruthy()
+    cleanup()
+    render(<BoardDialog />)
+    expect(await screen.findByText("Tasks for you (2)")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "By category" }).getAttribute("aria-pressed")).toBe("false")
+    fireEvent.click(screen.getByRole("button", { name: "By category" }))
     cleanup()
     render(<BoardDialog />)
     expect(await screen.findByText("No category (1)")).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "By category" }))
-    expect(screen.getByText("Tasks for you (2)")).toBeTruthy()
   })
 
   it("groups by kind, with no switch, when a remembered category view has nothing to group", async () => {
@@ -211,6 +216,7 @@ describe("BoardDialog", () => {
   })
 
   it("keeps focus on a card when a group above it empties on the next poll", async () => {
+    localStorage.setItem("yaran:board-grouping", "kind")
     const check = card({ id: 2, kind: "validate", title: "Check the page" })
     api.get.mockResolvedValue(board([card({ id: 1, title: "Approve the terms" }), check]))
     render(<BoardDialog />)

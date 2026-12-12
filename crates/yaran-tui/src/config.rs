@@ -1199,7 +1199,7 @@ fn config_schema() -> Vec<ConfigEntry> {
         ConfigEntry::Field {
             key: "human_board",
             comment: Some(CommentSource::Static(
-                "# Show the human board, titled \"Tasks for Human\", in the right column in\n# place of the Staged Changes list and the Commit Message box. Agents put\n# cards on it with `yaran board post --kind task|validate|confirm|info` when\n# something needs a person (a decision, a check on a real device, a yes\n# before they carry on) or should not be missed. The open cards are grouped\n# by kind and stay until somebody marks them done, here or with\n# `yaran board resolve`. The board is the same whatever agent is selected.\n# Default false: the right column keeps its staged list and commit box.\n# The \"toggle-human-board\" palette command flips this setting.",
+                "# Show the human board, titled \"Tasks for Human\", in the right column in\n# place of the Staged Changes list and the Commit Message box. Agents put\n# cards on it with `yaran board post --kind task|validate|confirm|info` when\n# something needs a person (a decision, a check on a real device, a yes\n# before they carry on) or should not be missed. The open cards are grouped\n# by category and stay until somebody marks them done, here or with\n# `yaran board resolve`. The board is the same whatever agent is selected.\n# Default false: the right column keeps its staged list and commit box.\n# The \"toggle-human-board\" palette command flips this setting.",
             )),
             value_fn: |c| FieldValue::Bool(c.ui.human_board),
         },

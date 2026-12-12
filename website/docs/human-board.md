@@ -29,7 +29,7 @@ Each tab carries a count: the cards waiting on you, and the files that changed.
 
 ## What you see
 
-Open cards are grouped by what they ask of you, in this order:
+In kind view, open cards are grouped by what they ask of you, in this order:
 
 | Group | Kind | Means |
 | --- | --- | --- |
@@ -114,14 +114,14 @@ all again.
 > while a category is shown, so a forgotten filter never hides a card that is waiting on
 > you.
 
-To read the whole board by subject, switch to the category view: run
-`toggle-board-category-view` from the palette in the terminal UI, or press **By category**
-above the list in the browser. The open cards then sit under a heading per category, in the
+The board starts in category view: open cards sit under a heading per category, in the
 order `categories` lists them, then any other category a card carries, then **No category**;
 each card names its kind where it named its category, and done cards stay under **Done**.
-Run or press it again to group by kind. The terminal UI keeps the choice until you hide the
-board or quit; the browser remembers it on that device, and groups by kind while nothing on the
-board has a category. The view works together with the filter.
+To group by kind, run `toggle-board-category-view` from the palette in the terminal UI, or
+press **By category** above the list in the browser. Run or press it again to return to
+categories. The terminal UI keeps the choice until you hide the board or quit; the browser
+remembers it on that device, including a previous choice to group by kind, and groups by
+kind while nothing on the board has a category. The view works together with the filter.
 
 ## Replying from a card
 
@@ -171,15 +171,16 @@ handed over; news, validations and confirmations stay with whoever they were pos
 
 ## In the browser and on your phone
 
-The web UI shows the same board under **Tasks for Human…** in the app menu (the cog on a
-computer, the menu on the phone's agent list), whether or not `[ui] human_board` is on.
+The web UI shows the same board from **Tasks for Human** beside **Settings** in the top
+bar (a clipboard icon with a tooltip in a narrower window), whether or not `[ui] human_board`
+is on. **Tasks for Human…** in the app menu opens it too.
 The board opens on your own queue, with a button per person, **Unassigned** and **All** when
 the board has people, and the cards grouped as above. It reads the board again every few seconds while
 it is open.
 
 On a phone, the agent list's header also carries a **Tasks for Human** button showing how
 many cards in your own queue wait on you; the unassigned ones are nobody's yet, so they do
-not count. The count is read again every 15 seconds while the list is on screen.
+not count. Both headers read the count again every 15 seconds while they are on screen.
 
 Open a card to read it and its conversation, then:
 
