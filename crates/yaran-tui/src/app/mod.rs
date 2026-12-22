@@ -31,6 +31,7 @@
 //! ├── app::hint_lines
 //! ├── app::human_board
 //! ├── app::human_board_dialog
+//! ├── app::human_board_pane
 //! ├── app::human_board_picker
 //! ├── app::human_board_relay
 //! ├── app::input
@@ -166,9 +167,11 @@
 //! ├── app::human_board
 //! ├── app::human_board::tests
 //! ├── app::human_board_dialog
+//! ├── app::human_board_pane
 //! ├── app::human_board_picker
 //! ├── app::human_board_picker::tests
 //! ├── app::human_board_relay
+//! ├── app::human_board_relay::queue_tests
 //! ├── app::input
 //! ├── app::jcode_models
 //! ├── app::jcode_models::tests
@@ -5910,6 +5913,7 @@ mod first_load;
 mod hangup;
 mod human_board;
 mod human_board_dialog;
+mod human_board_pane;
 mod human_board_picker;
 mod human_board_relay;
 mod input;

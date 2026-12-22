@@ -18,6 +18,7 @@
 //! clipboard when the button is released, as the startup-log viewer does.
 
 use super::components::ButtonState;
+use super::components::ellipsis::ellipsize_spans;
 use super::components::wrap_lines::display_width;
 use super::components::{
     Button, ButtonKind, ButtonPressedTarget, Hint, button_state_for, modal_hint_line,
@@ -365,7 +366,7 @@ impl App {
                 hint.push(Span::styled(span.content.to_string(), span.style));
             }
             hint.push(Span::styled(" or the wheel scroll the card ", label));
-            block = block.title_bottom(Line::from(hint));
+            block = block.title_bottom(Line::from(ellipsize_spans(hint, width.saturating_sub(2))));
         }
         let inner = block.inner(area);
         block.render(area, frame.buffer_mut());
@@ -466,7 +467,7 @@ impl App {
                 recipient_chip = Some(Rect::new(chip_x, y, chip_width + 2, 1));
             }
             spans.push(Span::styled(rest, label));
-            Paragraph::new(Line::from(spans))
+            Paragraph::new(Line::from(ellipsize_spans(spans, text_width)))
                 .render(Rect::new(text_x, y, text_width, 1), frame.buffer_mut());
             y += 1;
 
@@ -620,6 +621,7 @@ impl App {
                 Hint::key(confirm_key, confirm_says),
                 Hint::maybe_key(focus_key, "focus"),
                 Hint::key(close_key, "close"),
+                Hint::plain("drag text to copy"),
             ],
             text_width,
         );
@@ -628,7 +630,6 @@ impl App {
         if let Some(first) = hint_spans.first_mut() {
             first.content = first.content.trim_start().to_string().into();
         }
-        hint_spans.push(Span::styled("  drag text to copy", label));
         Paragraph::new(Line::from(hint_spans))
             .render(Rect::new(text_x, y, text_width, 1), frame.buffer_mut());
 
