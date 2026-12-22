@@ -6111,11 +6111,7 @@ impl App {
         // person's queue, All, Changes) over either the board or the changed
         // files. The collapsed rail stays a rail of file glyphs.
         if self.human_board_enabled() && !self.panes.right_collapsed && area.height >= 3 {
-            let [strip, body] = Layout::default()
-                .direction(Direction::Vertical)
-                .constraints([Constraint::Length(1), Constraint::Min(1)])
-                .areas(area);
-            self.render_right_tabs(frame, strip);
+            let body = self.render_right_tabs(frame, area);
             if self.right_lower() == RightLower::Board {
                 self.render_human_board(frame, body);
             } else {
@@ -6124,108 +6120,6 @@ impl App {
             return;
         }
         self.render_changes_column(frame, area);
-    }
-
-    /// The right column's tab strip while the board is on: one tab per queue
-    /// with how many of its cards wait on a person, then Changes with how many
-    /// files changed. Publishes each tab's rect for clicks; tabs are separated
-    /// by a divider cell with a space either side, so a click cannot land on
-    /// the neighbour.
-    fn render_right_tabs(&mut self, frame: &mut Frame<'_>, area: Rect) {
-        let tabs = self.right_column_tabs();
-        let people: Vec<String> = self
-            .human_board
-            .settings
-            .as_ref()
-            .map_or_default(|settings| settings.people.clone());
-        let current = self.human_board.tab.clone();
-        let pane_focused = self.focus == FocusPane::Files;
-        let changed_files = self.engine.unstaged_files.len() + self.engine.staged_files.len();
-        let attention = Style::default().fg(self.theme.session_attention);
-        let quiet = Style::default().fg(self.theme.hint_dim_desc_fg);
-
-        let buf = frame.buffer_mut();
-        let base = Style::default().bg(self.theme.app_bg);
-        for x in area.x..area.right() {
-            buf[(x, area.y)].set_symbol(" ").set_style(base);
-        }
-        let mut x = area.x + 1;
-        let right = area.right();
-        for (index, tab) in tabs.iter().enumerate() {
-            let active = current.as_ref() == Some(tab);
-            let label = tab.label(&people);
-            let count = match (tab.audience(), self.human_board.readable()) {
-                (Some(view), Some(board)) => {
-                    let waiting = board.waiting_count_in(&view);
-                    let news = board.news_count_in(&view);
-                    if waiting > 0 {
-                        Some((waiting.to_string(), attention))
-                    } else if news > 0 {
-                        Some((news.to_string(), quiet))
-                    } else {
-                        None
-                    }
-                }
-                (Some(_), None) => None,
-                (None, _) => (changed_files > 0).then(|| (changed_files.to_string(), quiet)),
-            };
-            // A red dot: a card here holds its poster up until a person answers.
-            // A green one: something from another side nobody here has read.
-            let (waits, unread) = tab
-                .audience()
-                .map_or((false, false), |view| self.board_queue_marks(&view));
-            let dots = usize::from(waits) + usize::from(unread);
-            let width = display_width(&label)
-                + count
-                    .as_ref()
-                    .map_or(0, |(text, _)| 1 + display_width(text))
-                + if dots > 0 { 1 + dots } else { 0 };
-            let room = usize::from(right.saturating_sub(x));
-            if width > room {
-                if room > 0 {
-                    buf[(x, area.y)].set_symbol("\u{2026}").set_style(quiet);
-                }
-                break;
-            }
-            let label_style = if active {
-                self.theme
-                    .title_style(pane_focused.into())
-                    .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
-            } else {
-                Style::default().fg(self.theme.title_normal)
-            };
-            let mut spans = vec![Span::styled(label, label_style)];
-            if let Some((text, style)) = count {
-                spans.push(Span::raw(" "));
-                spans.push(Span::styled(text, style));
-            }
-            if dots > 0 {
-                spans.push(Span::raw(" "));
-            }
-            if waits {
-                spans.push(Span::styled(
-                    BOARD_DOT,
-                    Style::default().fg(self.theme.diff_remove),
-                ));
-            }
-            if unread {
-                spans.push(Span::styled(
-                    BOARD_DOT,
-                    Style::default().fg(self.theme.diff_add),
-                ));
-            }
-            let width = u16::try_from(width).unwrap_or(u16::MAX);
-            let rect = Rect::new(x, area.y, width, 1);
-            Paragraph::new(Line::from(spans)).render(rect, buf);
-            self.mouse_layout.right_tabs.push((rect, tab.clone()));
-            x = x.saturating_add(width);
-            if index + 1 < tabs.len() && right.saturating_sub(x) >= 3 {
-                buf[(x + 1, area.y)]
-                    .set_symbol("\u{2502}")
-                    .set_style(Style::default().fg(self.theme.border_normal));
-                x = x.saturating_add(3);
-            }
-        }
     }
 
     /// The right column as it is without the board: the Changes list, with
@@ -6593,17 +6487,21 @@ impl App {
     /// parentheses), so the one number that matters is never cut in half.
     fn human_board_title(&self, focused: FocusState, max_width: usize) -> Line<'static> {
         let view = self.human_board.view();
+        let category = self.human_board.category.as_deref();
+        let filter = category.map_or_default(|category| format!(" \u{b7} {category}"));
         let name = match view {
+            // The name is what tells one queue from the next, so it outlives
+            // the words before it.
+            yaran_core::human_board::Audience::Person(person)
+                if display_width(&format!("Tasks for {person}{filter} (99)")) > max_width =>
+            {
+                person.to_string()
+            }
             yaran_core::human_board::Audience::Person(person) => format!("Tasks for {person}"),
             yaran_core::human_board::Audience::Everyone => "Tasks for Human".to_string(),
             yaran_core::human_board::Audience::Unassigned => "Unassigned tasks".to_string(),
         };
-        let category = self.human_board.category.as_deref();
-        let name = match category {
-            Some(category) => format!("{name} \u{b7} {category}"),
-            None => name,
-        };
-        let name = Span::styled(name, self.theme.title_style(focused));
+        let name = Span::styled(format!("{name}{filter}"), self.theme.title_style(focused));
         let max_w = u16::try_from(max_width).unwrap_or(u16::MAX);
         let Some(board) = self.human_board.readable() else {
             return Line::from(ellipsize_spans(vec![name], max_w));
@@ -6753,15 +6651,11 @@ impl App {
         self.human_board.board = snapshot;
 
         if let Some(hint_area) = hint_area {
-            let open_key = self.bindings.label_for(Action::OpenDiff);
-            let done_key = self.bindings.label_for(Action::StageUnstage);
-            let desc_style = Style::default().fg(self.theme.hint_dim_desc_fg);
-            let mut spans: Vec<Span<'_>> = Vec::new();
-            spans.extend(self.theme.dim_key_badge_default(&open_key));
-            spans.push(Span::styled(" open  ", desc_style));
-            spans.extend(self.theme.dim_key_badge_default(&done_key));
-            spans.push(Span::styled(" done/reopen", desc_style));
-            Paragraph::new(Line::from(spans))
+            let hints = [
+                Hint::key(self.bindings.label_for(Action::OpenDiff), "open"),
+                Hint::key(self.bindings.label_for(Action::StageUnstage), "done/reopen"),
+            ];
+            Paragraph::new(pane_hint_line(&self.theme, &hints, hint_area.width))
                 .block(
                     Block::default()
                         .borders(Borders::TOP)
@@ -6771,33 +6665,6 @@ impl App {
         }
     }
 
-    /// A group heading of the board: its words, then its count in `tone`.
-    fn board_heading_line(
-        &self,
-        label: &str,
-        tone: Color,
-        count: usize,
-        width: usize,
-    ) -> Line<'static> {
-        let count = format!(" {count}");
-        Line::from(vec![
-            Span::styled(
-                super::human_board::fit_width(
-                    &format!(" {label}"),
-                    width.saturating_sub(display_width(&count)),
-                ),
-                Style::default()
-                    .fg(self.theme.help_section_header_fg)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(count, Style::default().fg(tone)),
-        ])
-    }
-
-    #[expect(
-        clippy::too_many_lines,
-        reason = "headings, cards and the selection share one viewport computation"
-    )]
     fn render_human_board_rows(
         &mut self,
         frame: &mut Frame<'_>,
@@ -6806,21 +6673,11 @@ impl App {
         selected_slot: Option<usize>,
         focus: FocusState,
     ) {
-        use super::human_board::{
-            BoardRow, DONE_HEADING, Grouping, NO_CATEGORY_HEADING, fit_width,
-        };
+        use super::human_board::BoardRow;
 
         let dim = Style::default().fg(self.theme.hint_dim_desc_fg);
         let view = self.human_board.view();
-        let grouping = self.human_board.grouping;
         let (rows, _) = self.human_board.rows(board);
-        // Beside people's queues, the every-card view names whose each card is.
-        let show_assignee = view == yaran_core::human_board::Audience::Everyone
-            && self
-                .human_board
-                .settings
-                .as_ref()
-                .is_some_and(yaran_core::human_board::BoardSettings::has_people);
         if rows.is_empty() {
             let palette = self.bindings.label_for(Action::OpenPalette);
             let (headline, hint) = match (&self.human_board.category, view) {
@@ -6861,130 +6718,46 @@ impl App {
             |row| matches!(row, BoardRow::Card { slot, .. } if Some(*slot) == selected_slot),
         );
         let viewport = usize::from(area.height);
-        let start = list_window_start(rows.len(), selected_row, viewport);
-        let end = start.saturating_add(viewport).min(rows.len());
         // One column of right margin, as the file lists keep.
         let width = usize::from(area.width).saturating_sub(1);
         let now = jiff::Timestamp::now();
+        // The first row that still leaves the whole selected card in view.
+        let mut start = selected_row.unwrap_or(0);
+        let mut used = self.board_row_lines(board, &rows[start], width, now).len();
+        while start > 0 {
+            used += self
+                .board_row_lines(board, &rows[start - 1], width, now)
+                .len();
+            if used > viewport {
+                break;
+            }
+            start -= 1;
+        }
         // The agent list's selection: a faint tint of the theme's accent behind
         // the row, with the row's own text colours kept on top. The full
         // selection bar is loud for a list read as often as this one.
         let selection = Style::default().bg(self.theme.selection_bar_tint());
 
-        for (offset, row) in rows[start..end].iter().enumerate() {
-            let y = area.y + u16::try_from(offset).unwrap_or(u16::MAX);
-            let row_area = Rect::new(area.x, y, area.width, 1);
-            let line = match row {
-                BoardRow::Heading { kind, count } => {
-                    self.mouse_layout.board_row_to_slot.push(None);
-                    let (label, tone) = match kind {
-                        Some(kind) if kind.waits_on_human() => {
-                            (kind.heading(), self.theme.session_attention)
-                        }
-                        Some(kind) => (kind.heading(), self.theme.help_section_header_fg),
-                        None => (DONE_HEADING, self.theme.hint_dim_desc_fg),
-                    };
-                    self.board_heading_line(label, tone, *count, width)
-                }
-                BoardRow::CategoryHeading { category, count } => {
-                    self.mouse_layout.board_row_to_slot.push(None);
-                    let label = category.as_deref().unwrap_or(NO_CATEGORY_HEADING);
-                    self.board_heading_line(label, self.theme.help_section_header_fg, *count, width)
-                }
-                BoardRow::Card { id, slot } => {
-                    self.mouse_layout.board_row_to_slot.push(Some(*slot));
-                    let Some(card) = board.card(id) else {
-                        continue;
-                    };
-                    let selected = focus == FocusState::Focused && Some(*slot) == selected_slot;
-                    let base = if selected {
+        let mut screen_rows = area.rows();
+        for row in &rows[start..] {
+            let slot = match row {
+                BoardRow::Card { slot, .. } => Some(*slot),
+                BoardRow::Heading { .. } | BoardRow::CategoryHeading { .. } => None,
+            };
+            let selected = focus == FocusState::Focused && slot.is_some() && slot == selected_slot;
+            for line in self.board_row_lines(board, row, width, now) {
+                let Some(row_area) = screen_rows.next() else {
+                    return;
+                };
+                self.mouse_layout.board_row_to_slot.push(slot);
+                Paragraph::new(line)
+                    .style(if selected {
                         selection
                     } else {
                         Style::default()
-                    };
-                    let open = card.is_open();
-                    // An open card wears its priority (nothing for the ordinary
-                    // queue); a done card wears its tick instead.
-                    let marker = if open {
-                        card.priority.marker()
-                    } else {
-                        " \u{2713}"
-                    };
-                    let marker_tone = match card.priority {
-                        _ if !open => self.theme.hint_dim_desc_fg,
-                        yaran_core::human_board::Priority::Critical => self.theme.status_error_fg,
-                        yaran_core::human_board::Priority::High => self.theme.warning_fg,
-                        yaran_core::human_board::Priority::Normal
-                        | yaran_core::human_board::Priority::Low => self.theme.hint_dim_desc_fg,
-                    };
-                    let reference = match &card.ticket {
-                        Some(ticket) => ticket.clone(),
-                        None => format!("#{}", card.id),
-                    };
-                    let age = compact_age_for(card, now);
-                    // The card's own dot, at the right edge: red while it holds
-                    // its poster up, green while it holds something unread.
-                    let dot = if self.board_card_waits(card) {
-                        Some(self.theme.diff_remove)
-                    } else if self.board_card_unread(card) {
-                        Some(self.theme.diff_add)
-                    } else {
-                        None
-                    };
-                    let who = card
-                        .assignee
-                        .as_deref()
-                        .filter(|_| show_assignee)
-                        .map_or_default(|person| format!("{person} "));
-                    let mut fixed = display_width(marker)
-                        + 1
-                        + display_width(&reference)
-                        + 1
-                        + display_width(&who);
-                    let age_width = display_width(&age) + 2;
-                    // The category gives way before the title is cut short. The
-                    // category view names each card's kind there instead.
-                    let tag = match grouping {
-                        Grouping::Kind => card.category.as_deref(),
-                        Grouping::Category => Some(card.kind.as_str()),
-                    };
-                    let mut tag = tag.map_or_default(|tag| format!("{tag} "));
-                    if width.saturating_sub(fixed + display_width(&tag) + age_width + 1)
-                        < BOARD_TITLE_FLOOR
-                    {
-                        tag.clear();
-                    }
-                    fixed += display_width(&tag);
-                    let title_budget = width.saturating_sub(fixed + age_width + 1);
-                    let title = fit_width(&card.title, title_budget);
-                    let padding = width
-                        .saturating_sub(fixed + display_width(&title) + age_width)
-                        .max(1);
-                    let (reference_tone, title_tone) = if open {
-                        (self.theme.branch_fg, self.theme.text_fg)
-                    } else {
-                        (self.theme.hint_dim_desc_fg, self.theme.hint_dim_desc_fg)
-                    };
-                    Line::from(vec![
-                        Span::styled(marker.to_string(), base.fg(marker_tone)),
-                        Span::styled(" ", base),
-                        Span::styled(reference, base.fg(reference_tone)),
-                        Span::styled(" ", base),
-                        Span::styled(title, base.fg(title_tone)),
-                        Span::styled(" ".repeat(padding), base),
-                        Span::styled(tag, base.fg(self.theme.hint_dim_desc_fg)),
-                        Span::styled(who, base.fg(self.theme.hint_desc_fg)),
-                        Span::styled(age, base.fg(self.theme.hint_dim_desc_fg)),
-                        Span::styled(" ", base),
-                        match dot {
-                            Some(tone) => Span::styled(BOARD_DOT, base.fg(tone)),
-                            None => Span::styled(" ", base),
-                        },
-                        Span::styled(" ", base),
-                    ])
-                }
-            };
-            Paragraph::new(line).render(row_area, frame.buffer_mut());
+                    })
+                    .render(row_area, frame.buffer_mut());
+            }
         }
     }
 
@@ -16698,19 +16471,7 @@ fn render_board_prose(lines: &[Line<'static>], area: Rect, buf: &mut ratatui::bu
     render_wrapped_body(&wrapped, inset, buf);
 }
 
-/// A board row's age: how long since it was resolved for a done card, since
-/// it last changed for an open one.
-fn compact_age_for(card: &yaran_core::human_board::Card, now: jiff::Timestamp) -> String {
-    yaran_core::human_board::compact_age(card.resolved_at.unwrap_or(card.updated_at), now)
-}
-
 /// `5m` as words for a sentence: "5m ago", or "just now".
-/// The dot a board tab or row wears: red for a card waiting on a person,
-/// green for something unread from another side.
-const BOARD_DOT: &str = "\u{25cf}";
-/// The title width a board row keeps before it shows the card's category.
-const BOARD_TITLE_FLOOR: usize = 16;
-
 pub(super) fn age_words(compact: &str) -> String {
     if compact == "now" {
         "just now".to_string()
